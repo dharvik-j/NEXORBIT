@@ -96,9 +96,23 @@ def sample_one(sat: Satrec, t0: datetime, duration_s: float,
 
 
 def object_record(obj: SpaceObject, shape: rg.OrbitShape,
-                  now: datetime, simulated: bool = False) -> dict:
-    """Metadata for one object. Position is never stored here."""
+                  now: datetime, simulated: bool = False,
+                  state: Optional[tuple[float, float]] = None) -> dict:
+    """Metadata for one object. Position is never stored here.
+
+    ``state`` is an optional (altitude_km, speed_km_s) pair AT THE SCENARIO
+    EPOCH, computed by the caller from the canonical engine. It is carried here
+    rather than derived in the browser: differencing the exported position
+    buffer would work, but it would make the presentation layer compute a
+    physical quantity, which is exactly the boundary this architecture keeps.
+    """
+    extra = {}
+    if state is not None:
+        alt, speed = state
+        extra = {"altitudeKm": None if not math.isfinite(alt) else round(alt, 3),
+                 "speedKmS": None if not math.isfinite(speed) else round(speed, 5)}
     return {
+        **extra,
         "noradId": obj.norad_id,
         "name": obj.name,
         "objectType": obj.object_type.value,

@@ -19,6 +19,7 @@ import numpy as np
 from sgp4.api import Satrec
 
 from noack.data import catalog as C
+from noack.conjunction import screening as SCREEN
 from noack.data.providers import GP_GROUPS, CelesTrakProvider, SatcatProvider
 from noack.export import failure as FAIL
 from noack.export import launch as LAUNCH
@@ -219,6 +220,22 @@ def build_demo_satellite(threat: C.SpaceObject) -> tuple[tuple[str, str], float]
     return tle, best[1]
 
 
+def state_at_epoch(sat: Satrec) -> tuple[float, float]:
+    """(altitude_km, speed_km_s) at the scenario epoch, from the canonical engine.
+
+    Exported per object so the inspector can report altitude and speed as
+    ENGINE outputs. The alternative - differencing the position buffer in the
+    browser - would have the frontend deriving a physical quantity, which is the
+    one thing the presentation layer is not allowed to do.
+    """
+    jd, fr = julian_date(T0)
+    err, r, v = sat.sgp4(jd, fr)
+    if err != 0:
+        return float("nan"), float("nan")
+    return (float(np.linalg.norm(r)) - EX.R_EARTH_KM,
+            float(np.linalg.norm(v)))
+
+
 def main() -> None:
     log(SEP); log("PHASE 6 — FLAGSHIP SCENARIO BUILD"); log(SEP)
     t_start = time.perf_counter()
@@ -280,14 +297,24 @@ def main() -> None:
                      replace=False)
     selected = [others[int(i)] for i in idx] + [threat_obj]
 
-    satrecs, records = [], []
+    # Shapes and node/perigee angles are kept alongside the records because the
+    # Phase 4 broad phase and the Phase 5 ADR prioritiser both need them, and
+    # recomputing them later would mean parsing every element set twice.
+    satrecs, records, shapes_sel, objs_sel = [], [], [], []
+    raan_sel, argp_sel = [], []
     for o in selected:
         try:
             sh = shape_of(o)
-            satrecs.append(Satrec.twoline2rv(o.line1, o.line2))
+            sat = Satrec.twoline2rv(o.line1, o.line2)
+            satrecs.append(sat)
         except Exception:                                    # noqa: BLE001
             continue
-        records.append(EX.object_record(o, sh, now, simulated=False))
+        records.append(EX.object_record(o, sh, now, simulated=False,
+                                        state=state_at_epoch(sat)))
+        shapes_sel.append(sh)
+        objs_sel.append(o)
+        raan_sel.append(float(np.degrees(sat.nodeo)))
+        argp_sel.append(float(np.degrees(sat.argpo)))
 
     # demo satellite joins the same track set, flagged simulated
     demo_shape = rg.shape_from_mean_motion(
@@ -301,7 +328,12 @@ def main() -> None:
                                 "synthetic", False,
                                 ("simulated demonstration satellite",)))
     satrecs.append(demo_sat)
-    records.append(EX.object_record(demo_obj, demo_shape, now, simulated=True))
+    records.append(EX.object_record(demo_obj, demo_shape, now, simulated=True,
+                                    state=state_at_epoch(demo_sat)))
+    shapes_sel.append(demo_shape)
+    objs_sel.append(demo_obj)
+    raan_sel.append(float(np.degrees(demo_sat.nodeo)))
+    argp_sel.append(float(np.degrees(demo_sat.argpo)))
 
     log(f"  sampling {len(satrecs):,} objects x "
         f"{int(DURATION_S/STEP_S)+1} epochs @ {STEP_S:.0f}s")
@@ -496,6 +528,38 @@ def main() -> None:
     combined = float(np.hypot(unc_demo["pointKm"], unc_threat["pointKm"]))
 
     Xte, yte = mldata.X[msplit.test], y_ml[msplit.test]
+
+    # THE LADDER. Phase 2's rule was that a learned model earns its place only by
+    # beating a physics-only competitor and the trivial floor beneath it, so the
+    # comparison ships with the result rather than living in a report nobody
+    # opens. The physical baseline is a two-parameter power law in propagation
+    # interval - the standard expectation that along-track error grows with time.
+    ladder = []
+    for lname, lmodel, fit_it in (
+            ("constant (train median)", MLMOD.ConstantBaseline(), True),
+            ("physics power law", MLMOD.PhysicalBaseline(), True),
+            ("gradient boosting", model, False)):
+        if fit_it:
+            lmodel.fit(Xtr, ytr)
+        met = MLEV.evaluate(yte, lmodel.predict(Xte))
+        entry = {"name": lname, "maeLogDex": round(met.mae_log, 5),
+                 "r2": round(met.r2_log, 4),
+                 "spearman": round(met.spearman, 4),
+                 "medianFactorError": round(met.factor_error_median, 3),
+                 "isPhysicsOnly": lname.startswith("physics")}
+        if isinstance(lmodel, MLMOD.PhysicalBaseline):
+            entry["fittedExponent"] = round(lmodel.exponent, 4)
+        ladder.append(entry)
+    gb_mae = ladder[-1]["maeLogDex"]
+    phys_mae = ladder[1]["maeLogDex"]
+    beats_physics = gb_mae < phys_mae
+
+    # Coverage on the TEST fold - data used neither for fitting nor calibration.
+    # A calibrated interval that has only been checked on its own calibration
+    # fold has not been checked.
+    lo_t, _pt_t, hi_t = conf.interval(Xte, model, nominal=0.90)
+    cov = CAL.coverage(yte, lo_t, hi_t, nominal=0.90)
+
     imps = MLEV.permutation_importance(model, Xte, yte, FEATURE_NAMES,
                                        n_repeats=3, seed=SEED)
     pds = [XAI.partial_dependence(model, Xte, FEATURE_NAMES.index(nm), nm,
@@ -517,6 +581,16 @@ def main() -> None:
         "combinedKm": round(combined, 6),
         "missKm": round(base[0], 4),
         "marginRatio": (round(base[0] / combined, 3) if combined > 0 else None),
+        "ladder": ladder,
+        "beatsPhysicsBaseline": bool(beats_physics),
+        "improvementOverPhysicsPct": round(
+            100.0 * (phys_mae - gb_mae) / phys_mae, 2) if phys_mae > 0 else None,
+        "testCoverage": {
+            "nominal": cov.nominal, "empirical": round(cov.empirical, 4),
+            "gap": round(cov.gap, 4), "n": cov.n,
+            "medianWidthDex": round(cov.median_width, 4),
+            "verdict": cov.verdict(),
+        },
         "globalImportance": [
             {"feature": nm, "deltaMae": round(d, 5), "sd": round(sd, 5)}
             for nm, d, sd in imps[:8]],
@@ -532,6 +606,11 @@ def main() -> None:
         f"{unc_threat['pointKm']:.3f} km, combined {combined:.3f} km, "
         f"margin {intelligence['marginRatio']}x  "
         f"[{time.perf_counter()-t_ml:.1f}s]")
+    log(f"    ladder: " + " | ".join(
+        f"{e['name']} {e['maeLogDex']:.4f}" for e in ladder))
+    log(f"    beats physics-only baseline: {beats_physics} "
+        f"({intelligence['improvementOverPhysicsPct']}%)  "
+        f"test coverage {cov.empirical:.1%} vs 90% nominal ({cov.verdict()})")
     log(f"    {intelligence['summary']}")
 
     # ---- failure case: SOLVE for the error, do not choose it ----
@@ -579,6 +658,72 @@ def main() -> None:
     log(f"    {casc.summary()}, {len(casc_events)} screened close approaches  "
         f"[{time.perf_counter()-t_casc:.1f}s]")
 
+
+    # ---- ADR: which debris is worth removing, and what it would cost ----
+    # Phase 5 built this and Phase 6 never surfaced it, so the import sat unused.
+    # Exposure comes from the Phase 4 broad phase rather than a guess: shell
+    # filter, then the mutual-node orbit-path filter. That is a NECESSARY
+    # condition for an encounter, not a confirmed conjunction, and it is
+    # labelled as such wherever it appears.
+    log("  ADR: screening the catalogue for removal candidates ...")
+    t_adr = time.perf_counter()
+    pairs, sstats = SCREEN.screen(shapes_sel, pad_km=50.0)
+    pairs = SCREEN.filter_by_orbit_path(pairs, shapes_sel,
+                                        np.array(raan_sel), np.array(argp_sel),
+                                        threshold_km=50.0)
+    exposure = np.bincount(pairs.ravel(), minlength=len(shapes_sel)) if len(pairs) \
+        else np.zeros(len(shapes_sel), dtype=int)
+    log(f"    {sstats.describe()}")
+    log(f"    orbit-path filter -> {len(pairs):,} pairs")
+
+    adr_candidates = [
+        (o.norad_id, o.name, sh, o.rcs_m2, int(exposure[i]))
+        for i, (o, sh) in enumerate(zip(objs_sel, shapes_sel))
+        if o.object_type is C.ObjectType.DEBRIS and o.norad_id != DEMO_NORAD]
+    adr_ranked = ADR.prioritise(adr_candidates)[:12]
+
+    adr = {
+        "targets": [{
+            "noradId": d.norad_id,
+            "name": d.name,
+            "score": round(d.score, 5),
+            "components": {k: round(v, 4) for k, v in d.components.items()},
+            "perigeeAltKm": round(d.plan.initial_perigee_km, 1),
+            "apogeeAltKm": round(d.plan.initial_apogee_km, 1),
+            "targetPerigeeKm": round(d.plan.target_perigee_km, 1),
+            "deltaVMs": round(d.plan.delta_v_m_s, 2),
+            "transferHours": round(d.plan.transfer_time_hours, 3),
+            "method": d.plan.method,
+            "feasible": bool(d.plan.feasible),
+            "lifetimeYears": round(d.lifetime_years, 1),
+            "screeningExposure": d.conjunction_count,
+            "notes": list(d.plan.notes),
+        } for d in adr_ranked],
+        "candidatesConsidered": len(adr_candidates),
+        "weights": ADR.PriorityWeights().normalised(),
+        "exposureBasis": ("Phase 4 broad phase: apogee/perigee shell filter then "
+                          "mutual-node orbit-path filter at 50 km. A necessary "
+                          "condition for an encounter, NOT a confirmed "
+                          "conjunction count."),
+        "screening": {
+            "objects": sstats.n_objects,
+            "possiblePairs": sstats.total_possible_pairs,
+            "afterShellFilter": sstats.candidate_pairs,
+            "afterOrbitPathFilter": int(len(pairs)),
+            "seconds": round(sstats.seconds, 3),
+        },
+        "disclaimer": ("Transfer cost is a single retrograde impulse at apogee "
+                       "from the vis-viva equation. It is not a mission design: "
+                       "no rendezvous, capture, attitude control or servicer "
+                       "mass budget is modelled, and the priority score is a "
+                       "transparent weighted sum, not a learned ranking."),
+    }
+    if adr_ranked:
+        log(f"    top target {adr_ranked[0].norad_id} "
+            f"{(adr_ranked[0].name or '')[:28]} score {adr_ranked[0].score:.4f} "
+            f"dv {adr_ranked[0].plan.delta_v_m_s:.1f} m/s  "
+            f"[{time.perf_counter()-t_adr:.1f}s]")
+
     # ------------------------------------------------------------ timeline
     timeline = [
         {"key": "launch", "label": "Launch", "tS": 0.0,
@@ -603,6 +748,10 @@ def main() -> None:
          "tS": round(impact.tca_offset_s, 1),
          "text": (f"Solved {impact.delta_v_m_s:.4f} m/s RSW error drives "
                   f"the miss to {impact.min_miss_km:.3f} km.")},
+        {"key": "adr", "label": "Debris removal",
+         "tS": round(impact.tca_offset_s + 120.0, 1),
+         "text": (f"{len(adr['targets'])} removal targets ranked from "
+                  f"{adr['candidatesConsidered']} debris candidates.")},
         {"key": "cascade", "label": "Cascade",
          "tS": round(impact.tca_offset_s + 60.0, 1),
          "text": (f"{casc.fragment_count} fragments, {len(casc_events)} "
@@ -657,6 +806,7 @@ def main() -> None:
                      "chosen to produce a collision. Miss distances come from "
                      "the Phase 5 evaluator with golden-section TCA refinement."),
         },
+        "adr": adr,
         "cascadeResult": {
             "fragmentCount": casc.fragment_count,
             # timesS are relative to the collision; startS puts them on the
