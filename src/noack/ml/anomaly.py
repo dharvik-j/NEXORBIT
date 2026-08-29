@@ -56,6 +56,12 @@ class ElementDelta:
     sma_km: float
     perigee_alt_km: float
     regime: str
+    #: The earlier element set's OWN fitted decay rate (sgp4 units, rad/min^2)
+    #: and its mean motion. Both are independent of the observed (n0, n1) pair,
+    #: which matters: sma_km is derived FROM mean motion, so using the observed
+    #: mean-motion change to predict the semi-major-axis change is circular.
+    ndot: float = 0.0
+    mean_motion_rev_day: float = 0.0
 
     @property
     def sma_rate_km_day(self) -> float:
@@ -106,6 +112,7 @@ def build_deltas(records: Sequence[TleRecord], *,
                 d_mean_motion=eb.mean_motion_rev_day - ea.mean_motion_rev_day,
                 sma_km=ea.sma_km, perigee_alt_km=ea.perigee_alt_km,
                 regime=orbital_regime(ea.perigee_alt_km, ea.apogee_alt_km),
+                ndot=ea.ndot, mean_motion_rev_day=ea.mean_motion_rev_day,
             ))
     return out
 
@@ -213,3 +220,105 @@ def ranking_agreement(scores: np.ndarray, flags: np.ndarray,
             out[f"precision@{k}"] = hit
             out[f"lift@{k}"] = hit / base if base > 0 else float("nan")
     return out
+
+
+# ==========================================================================
+# Phase 3 / Step 6 - separating data quality from physical anomaly.
+#
+# Phase 2 left this unresolved and said so. The Isolation Forest surfaced a
+# different population than the physics rule, and inspection suggested decaying
+# objects and unstable fits rather than manoeuvres - but that was an eyeball
+# judgement, not a classification.
+#
+# The discriminator here is the element set's OWN fitted decay rate (ndot).
+# From n^2 a^3 = mu, da/a = -(2/3) dn/n, so each element set predicts how far
+# its semi-major axis should move over the interval. Comparing that prediction
+# with what actually happened separates "behaved as its own elements said" from
+# "did not".
+#
+# ndot is used rather than the observed mean-motion change because sma_km is
+# derived from mean motion - predicting one from the other would be circular.
+#
+# NO GROUND TRUTH EXISTS. These are heuristic proxy labels, named to say so:
+# `possible_manoeuvre`, never `manoeuvre`.
+# ==========================================================================
+
+#: Perigee below this is deep in the drag regime, where element fits are
+#: unstable and decay dominates every other signal.
+DECAY_PERIGEE_KM = 250.0
+
+#: Multiple of the object's own predicted change beyond which the movement is
+#: not credible as its stated physics.
+FIT_IMPLAUSIBILITY_FACTOR = 10.0
+
+
+@dataclass(frozen=True, slots=True)
+class AnomalyClassification:
+    """Heuristic label for one element change, with the evidence behind it."""
+
+    norad_id: int
+    label: str
+    d_sma_km: float
+    expected_drag_km: float
+    unexplained_km: float
+    perigee_alt_km: float
+    dt_days: float
+    regime: str
+
+    def line(self) -> str:
+        return (f"{self.norad_id:>7} {self.regime:<9} {self.label:<20} "
+                f"{self.d_sma_km:>+10.3f} {self.expected_drag_km:>+10.3f} "
+                f"{self.unexplained_km:>+10.3f} {self.perigee_alt_km:>9.1f}")
+
+
+def expected_drag_dsma_km(delta: "ElementDelta") -> float:
+    """Semi-major-axis change predicted by the element set's own decay rate.
+
+    sgp4 stores `ndot` as the TLE's first-derivative field (n-dot/2) in
+    rad/min^2, so the full derivative is 2*ndot. Returns a negative number for
+    a decaying object.
+    """
+    n_rad_min = delta.mean_motion_rev_day * 2.0 * np.pi / 1440.0
+    if n_rad_min <= 0.0 or not np.isfinite(delta.ndot):
+        return 0.0
+    dn_rad_min = 2.0 * delta.ndot * (delta.dt_days * 1440.0)
+    return -(2.0 / 3.0) * delta.sma_km * (dn_rad_min / n_rad_min)
+
+
+def classify(deltas: Sequence[ElementDelta],
+             sma_rise_km: float = DEFAULT_SMA_RISE_KM
+             ) -> list["AnomalyClassification"]:
+    """Assign each element change a heuristic, evidence-backed label.
+
+    Priority order:
+      decay_regime        perigee deep in the atmosphere; decay dominates
+      possible_manoeuvre  rose by more than its own decay rate can explain
+      implausible_fit     moved far further than its own decay rate allows,
+                          in either direction - more likely a bad fit or a
+                          catalogue mismatch than physics
+      nominal             consistent with its own reported decay
+    """
+    out: list[AnomalyClassification] = []
+    for d in deltas:
+        expected = expected_drag_dsma_km(d)
+        unexplained = d.d_sma_km - expected
+
+        if d.perigee_alt_km < DECAY_PERIGEE_KM:
+            label = "decay_regime"
+        elif unexplained > sma_rise_km:
+            label = "possible_manoeuvre"
+        elif abs(unexplained) > FIT_IMPLAUSIBILITY_FACTOR * max(abs(expected), 1.0):
+            label = "implausible_fit"
+        else:
+            label = "nominal"
+
+        out.append(AnomalyClassification(
+            norad_id=d.norad_id, label=label, d_sma_km=d.d_sma_km,
+            expected_drag_km=expected, unexplained_km=unexplained,
+            perigee_alt_km=d.perigee_alt_km, dt_days=d.dt_days, regime=d.regime))
+    return out
+
+
+def classification_summary(items: Sequence["AnomalyClassification"]) -> dict[str, int]:
+    from collections import Counter
+    return dict(Counter(i.label for i in items))
