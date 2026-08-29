@@ -24,7 +24,7 @@ TWO SPLITS ARE PROVIDED, AND BOTH ARE REPORTED
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -163,3 +163,66 @@ def format_leakage_report(rep: dict[str, object]) -> str:
         lines.append(f"  test epochs follow train epochs : "
                      f"{rep['test_starts_after_train_ends']}")
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
+# Phase 3 — population-level splitting.
+#
+# Phase 2 measured inclination as the 2nd most important feature and flagged
+# (L-5, HYPOTHESIS) that it may be proxying population identity rather than
+# physics: large shared-inclination families (sun-synchronous, Starlink shells)
+# share deployment history, operator, and element-set quality.
+#
+# Splitting by OBJECT does not test that. Two Starlink satellites in the same
+# shell are different objects, so one can train the model and the other can
+# score it. Splitting by SHELL is the test: if performance survives when whole
+# populations are held out, the model learned error-growth physics. If it
+# collapses, it learned which family the object belongs to.
+# --------------------------------------------------------------------------
+
+def population_key(ds: ResidualDataset, *, inc_bin_deg: float = 1.0,
+                   sma_bin_km: float = 50.0) -> np.ndarray:
+    """Assign each row an orbital-shell id from (inclination, semi-major axis).
+
+    Bin widths are deliberately coarse: a shell is a design choice by an
+    operator, not a precise orbit, and neighbouring satellites in one
+    constellation drift by more than a few km.
+    """
+    inc = ds.X[:, ds.feature_names.index("inclination_deg")]
+    sma = ds.X[:, ds.feature_names.index("sma_km")]
+    return (np.round(inc / inc_bin_deg).astype(np.int64) * 1_000_000
+            + np.round(sma / sma_bin_km).astype(np.int64))
+
+
+def population_split(ds: ResidualDataset, *, seed: int = 20260829,
+                     val_frac: float = 0.15, test_frac: float = 0.20,
+                     inc_bin_deg: float = 1.0,
+                     sma_bin_km: float = 50.0) -> Split:
+    """Partition by orbital shell so no population spans folds."""
+    keys = population_key(ds, inc_bin_deg=inc_bin_deg, sma_bin_km=sma_bin_km)
+    rng = np.random.default_rng(seed)
+    shells = np.unique(keys)
+    rng.shuffle(shells)
+
+    n = len(shells)
+    n_test = int(round(n * test_frac))
+    n_val = int(round(n * val_frac))
+    test_s = set(shells[:n_test].tolist())
+    val_s = set(shells[n_test:n_test + n_val].tolist())
+
+    in_test = np.fromiter((k in test_s for k in keys), bool, len(ds))
+    in_val = np.fromiter((k in val_s for k in keys), bool, len(ds))
+    return Split(
+        train=np.flatnonzero(~in_test & ~in_val),
+        val=np.flatnonzero(in_val),
+        test=np.flatnonzero(in_test),
+        kind="grouped_by_population", seed=seed,
+    )
+
+
+def feature_subset(ds: ResidualDataset, names: Sequence[str]) -> np.ndarray:
+    """Column indices for a named feature subset, preserving declared order."""
+    missing = [n for n in names if n not in ds.feature_names]
+    if missing:
+        raise KeyError(f"unknown features: {missing}")
+    return np.array([ds.feature_names.index(n) for n in names], dtype=int)
