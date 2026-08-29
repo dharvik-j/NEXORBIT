@@ -1,0 +1,85 @@
+{
+  "ingest": {
+    "fetchS": 0.1187,
+    "fromCache": true,
+    "rawRecords": 31844,
+    "parseDedupS": 1.3897,
+    "distinctObjects": 19141,
+    "objectsPerSecond": 13773
+  },
+  "propagation": [
+    {
+      "objects": 2000,
+      "epochs": 361,
+      "stepS": 30.0,
+      "seconds": 0.1411,
+      "states": 722000,
+      "statesPerSecond": 5118741,
+      "validStates": 704672
+    },
+    {
+      "objects": 2000,
+      "epochs": 361,
+      "stepS": 60.0,
+      "seconds": 0.1736,
+      "states": 722000,
+      "statesPerSecond": 4159837,
+      "validStates": 704672
+    }
+  ],
+  "screening": {
+    "refinedTcaMs": 9.056,
+    "missKm": 4.8295,
+    "tcaS": 5748.01,
+    "relativeSpeedKmS": 14.793,
+    "windowS": 10800.0,
+    "coarseStepS": 10.0
+  },
+  "mitigation": {
+    "candidates": 67,
+    "evaluateS": 3.3303,
+    "msPerCandidate": 49.706,
+    "rankMs": 1.2338,
+    "viable": 5
+  },
+  "ml": {
+    "datasetRows": 26930,
+    "datasetBuildS": 1.4666,
+    "trainRows": 13029,
+    "fitS": 2.2342,
+    "calibrationRows": 6819,
+    "calibrateS": 0.3657,
+    "singleInferenceMedianMs": 29.3711,
+    "singleInferenceP95Ms": 31.165,
+    "batch2000Ms": 33.051,
+    "predictionsPerSecond": 60512
+  },
+  "failure": {
+    "solveS": 15.3845,
+    "evaluations": 1126,
+    "msPerEvaluation": 13.663,
+    "deltaVMs": 3.61745,
+    "minMissKm": 0.05937,
+    "impact": true,
+    "cascadeS": 0.57,
+    "cascadeStates": 7320,
+    "cascadeStatesPerSecond": 12843
+  },
+  "bundle": {
+    "files": {
+      "events.json": 457,
+      "fragments.f32": 87840,
+      "manifest.json": 9997,
+      "mitigation.json": 5387,
+      "objects.json": 940268,
+      "states.f32": 8672664,
+      "timeline.json": 1157,
+      "trajectories.json": 70941
+    },
+    "totalBytes": 9788711,
+    "peakHeapMb": 68.36,
+    "positionArrayMb": 17.33
+  },
+  "totalWallS": 28.25,
+  "generatedUtc": "2026-08-29T21:24:12.162528+00:00"
+}
