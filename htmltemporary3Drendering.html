@@ -1,0 +1,6371 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+>
+
+<title>NEXORBIT // Orbital Intelligence Command Center</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<style>
+
+/* =========================================================
+   GLOBAL
+========================================================= */
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:
+        "SF Mono",
+        "Fira Code",
+        "JetBrains Mono",
+        Consolas,
+        monospace;
+    user-select:none;
+}
+
+html,
+body{
+
+    width:100%;
+    height:100%;
+
+    overflow:hidden;
+
+    background:#010409;
+
+    color:#dbeafe;
+}
+
+#canvas-container{
+
+    position:fixed;
+
+    inset:0;
+
+    width:100vw;
+    height:100vh;
+
+    z-index:1;
+}
+
+
+/* =========================================================
+   HUD
+========================================================= */
+
+.hud{
+
+    position:absolute;
+
+    z-index:20;
+
+    pointer-events:none;
+}
+
+.interactive{
+
+    pointer-events:auto;
+}
+
+
+/* =========================================================
+   HEADER
+========================================================= */
+
+.topbar{
+
+    top:14px;
+    left:14px;
+    right:14px;
+
+    height:62px;
+
+    display:flex;
+
+    align-items:center;
+
+    justify-content:space-between;
+
+    padding:0 18px;
+
+    border:
+
+        1px solid
+        rgba(56,189,248,.32);
+
+    background:
+
+        linear-gradient(
+            180deg,
+            rgba(5,15,30,.91),
+            rgba(2,8,20,.78)
+        );
+
+    backdrop-filter:blur(18px);
+
+    box-shadow:
+
+        0 0 35px
+        rgba(0,0,0,.5);
+
+    border-radius:8px;
+}
+
+.brand{
+
+    display:flex;
+
+    align-items:center;
+
+    gap:13px;
+
+    min-width:360px;
+}
+
+.brand-orbit{
+
+    width:38px;
+    height:38px;
+
+    border:
+
+        2px solid
+        #38bdf8;
+
+    border-radius:50%;
+
+    position:relative;
+
+    box-shadow:
+
+        0 0 14px
+        rgba(56,189,248,.55);
+}
+
+.brand-orbit::before{
+
+    content:"";
+
+    position:absolute;
+
+    width:45px;
+    height:15px;
+
+    border:
+
+        2px solid
+        #38bdf8;
+
+    border-radius:50%;
+
+    top:9px;
+    left:-5px;
+
+    transform:rotate(-25deg);
+}
+
+.brand-orbit::after{
+
+    content:"";
+
+    position:absolute;
+
+    width:7px;
+    height:7px;
+
+    border-radius:50%;
+
+    background:#38bdf8;
+
+    top:4px;
+    right:4px;
+
+    box-shadow:
+        0 0 10px #38bdf8;
+}
+
+.brand-text{
+
+    display:flex;
+
+    flex-direction:column;
+}
+
+.brand-name{
+
+    font-size:22px;
+
+    letter-spacing:5px;
+
+    font-weight:800;
+
+    color:#f8fafc;
+
+}
+
+.brand-sub{
+
+    font-size:9px;
+
+    letter-spacing:2px;
+
+    color:#64748b;
+
+    margin-top:2px;
+}
+
+.header-stat{
+
+    height:40px;
+
+    padding:0 28px;
+
+    border-left:
+
+        1px solid
+        rgba(148,163,184,.18);
+
+    display:flex;
+
+    flex-direction:column;
+
+    justify-content:center;
+
+    gap:3px;
+
+}
+
+.header-label{
+
+    color:#64748b;
+
+    font-size:9px;
+
+    letter-spacing:1.4px;
+}
+
+.header-value{
+
+    color:#cbd5e1;
+
+    font-size:11px;
+
+}
+
+.live{
+
+    color:#4ade80;
+
+}
+
+.live::before{
+
+    content:"";
+
+    display:inline-block;
+
+    width:7px;
+    height:7px;
+
+    border-radius:50%;
+
+    background:#4ade80;
+
+    box-shadow:
+        0 0 9px #4ade80;
+
+    margin-right:7px;
+
+}
+
+.override{
+
+    border:
+
+        1px solid
+        rgba(239,68,68,.45);
+
+    background:
+
+        rgba(127,29,29,.18);
+
+    color:#f87171;
+
+    padding:9px 13px;
+
+    border-radius:4px;
+
+    font-size:9px;
+
+    letter-spacing:1px;
+}
+
+
+/* =========================================================
+   GLASS CARDS
+========================================================= */
+
+.card{
+
+    background:
+
+        linear-gradient(
+            145deg,
+            rgba(5,15,30,.93),
+            rgba(2,8,20,.82)
+        );
+
+    border:
+
+        1px solid
+        rgba(56,189,248,.25);
+
+    backdrop-filter:blur(15px);
+
+    box-shadow:
+
+        0 12px 40px
+        rgba(0,0,0,.45),
+
+        inset 0 0 30px
+        rgba(15,23,42,.2);
+
+    border-radius:7px;
+
+}
+
+.card-title{
+
+    display:flex;
+
+    justify-content:space-between;
+
+    align-items:center;
+
+    padding-bottom:9px;
+
+    margin-bottom:9px;
+
+    border-bottom:
+
+        1px solid
+        rgba(148,163,184,.13);
+
+    color:#94a3b8;
+
+    font-size:10px;
+
+    letter-spacing:1.4px;
+
+    text-transform:uppercase;
+}
+
+.close{
+
+    color:#334155;
+
+    font-size:12px;
+}
+
+
+/* =========================================================
+   LEFT COLUMN
+========================================================= */
+
+.left-column{
+
+    top:88px;
+
+    left:14px;
+
+    width:278px;
+
+    display:flex;
+
+    flex-direction:column;
+
+    gap:10px;
+}
+
+.telemetry{
+
+    padding:14px;
+
+}
+
+.telemetry-target{
+
+    color:#facc15;
+
+    font-size:11px;
+
+    letter-spacing:1px;
+
+}
+
+.row{
+
+    display:flex;
+
+    justify-content:space-between;
+
+    align-items:center;
+
+    padding:7px 0;
+
+    border-bottom:
+
+        1px solid
+        rgba(148,163,184,.07);
+
+}
+
+.row:last-child{
+
+    border-bottom:none;
+}
+
+.row-label{
+
+    color:#64748b;
+
+    font-size:9px;
+
+}
+
+.row-value{
+
+    color:#cbd5e1;
+
+    font-size:10px;
+
+}
+
+.blue{
+
+    color:#38bdf8;
+}
+
+.green{
+
+    color:#4ade80;
+}
+
+.yellow{
+
+    color:#facc15;
+}
+
+.red{
+
+    color:#f87171;
+}
+
+.orange{
+
+    color:#fb923c;
+}
+
+
+/* =========================================================
+   THREAT CARD
+========================================================= */
+
+.threat{
+
+    padding:14px;
+}
+
+.risk-number{
+
+    text-align:center;
+
+    font-size:31px;
+
+    font-weight:800;
+
+    color:#22c55e;
+
+    padding:8px 0 2px;
+
+    text-shadow:
+        0 0 18px
+        rgba(34,197,94,.4);
+}
+
+.risk-number.critical{
+
+    color:#ef4444;
+
+    text-shadow:
+        0 0 20px
+        rgba(239,68,68,.7);
+}
+
+.risk-caption{
+
+    text-align:center;
+
+    color:#64748b;
+
+    font-size:9px;
+
+    letter-spacing:2px;
+
+    margin-bottom:10px;
+}
+
+.progress{
+
+    height:5px;
+
+    background:#0f172a;
+
+    border-radius:10px;
+
+    overflow:hidden;
+
+    margin:8px 0 12px;
+}
+
+.progress-fill{
+
+    height:100%;
+
+    width:10%;
+
+    background:#22c55e;
+
+    box-shadow:
+        0 0 10px #22c55e;
+
+    transition:
+        width .5s,
+        background .5s;
+}
+
+
+/* =========================================================
+   TIMELINE
+========================================================= */
+
+.timeline{
+
+    padding:14px;
+
+}
+
+.timeline-item{
+
+    position:relative;
+
+    padding-left:20px;
+
+    padding-bottom:12px;
+
+    color:#64748b;
+
+    font-size:9px;
+
+}
+
+.timeline-item::before{
+
+    content:"";
+
+    position:absolute;
+
+    left:2px;
+
+    top:2px;
+
+    width:7px;
+    height:7px;
+
+    border-radius:50%;
+
+    background:#1e293b;
+
+    border:
+        1px solid
+        #475569;
+
+}
+
+.timeline-item.active{
+
+    color:#38bdf8;
+}
+
+.timeline-item.active::before{
+
+    background:#38bdf8;
+
+    box-shadow:
+        0 0 10px #38bdf8;
+
+}
+
+.timeline-item.warning{
+
+    color:#facc15;
+}
+
+.timeline-item.warning::before{
+
+    background:#facc15;
+
+}
+
+.timeline-item.danger{
+
+    color:#ef4444;
+}
+
+.timeline-item.danger::before{
+
+    background:#ef4444;
+
+    box-shadow:
+        0 0 10px #ef4444;
+}
+
+.timeline-item.success{
+
+    color:#4ade80;
+}
+
+.timeline-item.success::before{
+
+    background:#4ade80;
+}
+
+
+/* =========================================================
+   RIGHT COLUMN
+========================================================= */
+
+.right-column{
+
+    top:88px;
+
+    right:14px;
+
+    width:282px;
+
+    display:flex;
+
+    flex-direction:column;
+
+    gap:10px;
+}
+
+.ai-card{
+
+    padding:15px;
+
+}
+
+.ai-status{
+
+    display:flex;
+
+    justify-content:space-between;
+
+    align-items:center;
+
+    margin-bottom:12px;
+
+}
+
+.ai-badge{
+
+    color:#4ade80;
+
+    border:
+        1px solid
+        rgba(34,197,94,.4);
+
+    padding:4px 7px;
+
+    font-size:8px;
+
+    border-radius:3px;
+}
+
+.ai-label{
+
+    color:#64748b;
+
+    font-size:9px;
+}
+
+.ai-probability{
+
+    font-size:37px;
+
+    color:#22c55e;
+
+    font-weight:800;
+
+    text-align:center;
+
+    margin:8px 0 0;
+
+}
+
+.ai-probability.danger{
+
+    color:#ef4444;
+
+    text-shadow:
+        0 0 22px
+        rgba(239,68,68,.7);
+}
+
+.ai-risk{
+
+    text-align:center;
+
+    color:#4ade80;
+
+    font-size:9px;
+
+    letter-spacing:2px;
+
+    margin-bottom:13px;
+}
+
+.ai-risk.danger{
+
+    color:#ef4444;
+}
+
+
+/* =========================================================
+   AI DECISION
+========================================================= */
+
+.decision{
+
+    padding:15px;
+
+}
+
+.decision-line{
+
+    display:flex;
+
+    justify-content:space-between;
+
+    padding:7px 0;
+
+    border-bottom:
+        1px solid
+        rgba(148,163,184,.08);
+
+}
+
+.decision-line span:first-child{
+
+    color:#64748b;
+
+    font-size:9px;
+}
+
+.decision-line span:last-child{
+
+    color:#cbd5e1;
+
+    font-size:9px;
+}
+
+.execute{
+
+    width:100%;
+
+    margin-top:12px;
+
+    padding:10px;
+
+    border:
+
+        1px solid
+        #22c55e;
+
+    background:
+
+        rgba(22,163,74,.14);
+
+    color:#4ade80;
+
+    font-family:inherit;
+
+    font-size:9px;
+
+    letter-spacing:1px;
+
+    border-radius:4px;
+
+    cursor:pointer;
+
+    transition:.2s;
+}
+
+.execute:hover{
+
+    background:
+        rgba(34,197,94,.28);
+
+    box-shadow:
+        0 0 16px
+        rgba(34,197,94,.25);
+}
+
+.execute:disabled{
+
+    opacity:.4;
+
+    cursor:not-allowed;
+}
+
+
+/* =========================================================
+   ALERTS
+========================================================= */
+
+.alerts{
+
+    padding:14px;
+}
+
+.alert-line{
+
+    display:flex;
+
+    align-items:center;
+
+    gap:8px;
+
+    font-size:9px;
+
+    padding:6px 0;
+
+    color:#64748b;
+}
+
+.alert-dot{
+
+    width:6px;
+    height:6px;
+
+    border-radius:50%;
+
+    background:#334155;
+
+}
+
+.alert-line.active .alert-dot{
+
+    background:#ef4444;
+
+    box-shadow:
+        0 0 8px #ef4444;
+}
+
+.alert-line.active{
+
+    color:#f87171;
+}
+
+
+/* =========================================================
+   BOTTOM CONTROL DOCK
+========================================================= */
+
+.controls{
+
+    bottom:56px;
+
+    left:50%;
+
+    transform:
+        translateX(-50%);
+
+    padding:10px;
+
+    display:flex;
+
+    align-items:center;
+
+    gap:7px;
+
+    border:
+        1px solid
+        rgba(56,189,248,.3);
+
+    background:
+        rgba(3,10,22,.91);
+
+    backdrop-filter:blur(18px);
+
+    border-radius:8px;
+
+    box-shadow:
+        0 10px 40px
+        rgba(0,0,0,.6);
+}
+
+.btn{
+
+    border:
+        1px solid
+        rgba(56,189,248,.25);
+
+    background:
+        rgba(15,23,42,.8);
+
+    color:#cbd5e1;
+
+    padding:10px 13px;
+
+    border-radius:4px;
+
+    font-family:inherit;
+
+    font-size:8px;
+
+    letter-spacing:.8px;
+
+    cursor:pointer;
+
+    transition:.2s;
+}
+
+.btn:hover{
+
+    border-color:#38bdf8;
+
+    color:#fff;
+
+    background:
+        rgba(14,116,144,.25);
+
+    box-shadow:
+        0 0 13px
+        rgba(56,189,248,.22);
+}
+
+.btn.launch{
+
+    border-color:
+        rgba(34,197,94,.45);
+
+    color:#4ade80;
+}
+
+.btn.error{
+
+    border-color:
+        rgba(239,68,68,.5);
+
+    color:#f87171;
+}
+
+.btn.ai{
+
+    border-color:
+        rgba(56,189,248,.55);
+
+    color:#38bdf8;
+}
+
+.btn.reset{
+
+    color:#94a3b8;
+}
+
+
+/* =========================================================
+   BOTTOM STATUS
+========================================================= */
+
+.bottom-status{
+
+    bottom:10px;
+
+    left:14px;
+    right:14px;
+
+    height:36px;
+
+    display:flex;
+
+    align-items:center;
+
+    justify-content:space-between;
+
+    padding:0 16px;
+
+    border:
+        1px solid
+        rgba(56,189,248,.22);
+
+    background:
+        rgba(3,10,22,.85);
+
+    backdrop-filter:blur(12px);
+
+    border-radius:5px;
+
+    font-size:8px;
+
+    color:#64748b;
+
+    letter-spacing:1px;
+}
+
+.status-group{
+
+    display:flex;
+
+    align-items:center;
+
+    gap:8px;
+}
+
+.status-value{
+
+    color:#cbd5e1;
+}
+
+.status-critical{
+
+    color:#f87171;
+}
+
+.status-safe{
+
+    color:#4ade80;
+}
+
+
+/* =========================================================
+   CENTER LABEL
+========================================================= */
+
+.center-label{
+
+    position:absolute;
+
+    z-index:18;
+
+    transform:
+        translate(-50%,-50%);
+
+    pointer-events:none;
+
+    opacity:0;
+
+    transition:opacity .3s;
+}
+
+.center-label.visible{
+
+    opacity:1;
+}
+
+.label-box{
+
+    padding:6px 9px;
+
+    border:
+        1px solid
+        rgba(239,68,68,.65);
+
+    background:
+        rgba(30,4,4,.8);
+
+    color:#f87171;
+
+    font-size:8px;
+
+    letter-spacing:1px;
+
+    border-radius:3px;
+
+    box-shadow:
+        0 0 20px
+        rgba(239,68,68,.25);
+}
+
+
+/* =========================================================
+   BIG IMPACT OVERLAY
+========================================================= */
+
+.impact-overlay{
+
+    position:fixed;
+
+    inset:0;
+
+    z-index:50;
+
+    pointer-events:none;
+
+    opacity:0;
+
+    background:
+        radial-gradient(
+            circle,
+            rgba(255,190,80,.22),
+            rgba(239,68,68,.08) 25%,
+            transparent 60%
+        );
+
+    transition:opacity .1s;
+}
+
+.impact-overlay.active{
+
+    opacity:1;
+
+    animation:
+        impactFlash .75s ease-out forwards;
+}
+
+@keyframes impactFlash{
+
+    0%{
+
+        opacity:1;
+
+    }
+
+    15%{
+
+        opacity:.95;
+
+    }
+
+    100%{
+
+        opacity:0;
+
+    }
+}
+
+
+/* =========================================================
+   RESPONSIVE
+========================================================= */
+
+@media(max-width:1000px){
+
+    .left-column,
+    .right-column{
+
+        transform:scale(.82);
+
+        transform-origin:top left;
+    }
+
+    .right-column{
+
+        transform-origin:top right;
+    }
+
+    .header-stat{
+
+        display:none;
+    }
+
+    .controls{
+
+        transform:
+            translateX(-50%)
+            scale(.82);
+
+        transform-origin:bottom center;
+    }
+
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+<div id="canvas-container"></div>
+
+
+<!-- =======================================================
+     IMPACT SCREEN FLASH
+======================================================= -->
+
+<div
+    id="impact-overlay"
+    class="impact-overlay">
+</div>
+
+
+<!-- =======================================================
+     HEADER
+======================================================= -->
+
+<header class="hud topbar">
+
+    <div class="brand">
+
+        <div class="brand-orbit"></div>
+
+        <div class="brand-text">
+
+            <div class="brand-name">
+                NEXORBIT
+            </div>
+
+            <div class="brand-sub">
+                ORBITAL INTELLIGENCE COMMAND CENTER
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <div class="header-stat">
+
+        <div class="header-label">
+            SYSTEM STATUS
+        </div>
+
+        <div
+            id="system-status"
+            class="header-value live">
+
+            LIVE
+
+        </div>
+
+    </div>
+
+
+    <div class="header-stat">
+
+        <div class="header-label">
+            UTC SIMULATION
+        </div>
+
+        <div
+            id="utc-time"
+            class="header-value">
+
+            00:00:00
+
+        </div>
+
+    </div>
+
+
+    <div class="header-stat">
+
+        <div class="header-label">
+            MISSION ID
+        </div>
+
+        <div class="header-value">
+            NXB-7A-2049
+        </div>
+
+    </div>
+
+
+    <div class="override">
+        SIMULATION MODE
+    </div>
+
+</header>
+
+
+<!-- =======================================================
+     LEFT
+======================================================= -->
+
+<div class="hud left-column">
+
+
+    <!-- TELEMETRY -->
+
+    <div class="card telemetry">
+
+        <div class="card-title">
+
+            <span>
+                REAL-TIME TELEMETRY
+            </span>
+
+            <span class="blue">
+                ● LIVE
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                TARGET SATELLITE
+            </span>
+
+            <span class="telemetry-target">
+                NEXORBIT-7A
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                ALTITUDE
+            </span>
+
+            <span
+                id="altitude"
+                class="row-value blue">
+
+                580.00 km
+
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                VELOCITY
+            </span>
+
+            <span
+                id="velocity"
+                class="row-value yellow">
+
+                7.56 km/s
+
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                ORBITAL PERIOD
+            </span>
+
+            <span class="row-value">
+                96.48 min
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                INCLINATION
+            </span>
+
+            <span class="row-value">
+                51.64°
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                ECCENTRICITY
+            </span>
+
+            <span class="row-value">
+                0.000742
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                RCS FUEL
+            </span>
+
+            <span
+                id="fuel"
+                class="row-value green">
+
+                91.23 %
+
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                BATTERY
+            </span>
+
+            <span class="row-value green">
+                94.82 %
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                SYSTEM HEALTH
+            </span>
+
+            <span
+                id="health"
+                class="row-value green">
+
+                NOMINAL
+
+            </span>
+
+        </div>
+
+    </div>
+
+
+    <!-- THREAT -->
+
+    <div class="card threat">
+
+        <div class="card-title">
+            <span>
+                THREAT ANALYSIS
+            </span>
+        </div>
+
+
+        <div
+            id="risk-number"
+            class="risk-number">
+
+            0.000001
+
+        </div>
+
+
+        <div
+            id="risk-caption"
+            class="risk-caption">
+
+            NOMINAL RISK
+
+        </div>
+
+
+        <div class="progress">
+
+            <div
+                id="risk-bar"
+                class="progress-fill">
+
+            </div>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                CLOSEST APPROACH
+            </span>
+
+            <span
+                id="approach"
+                class="row-value">
+
+                124.8 km
+
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                MISS DISTANCE
+            </span>
+
+            <span
+                id="miss-distance"
+                class="row-value">
+
+                124.8 km
+
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                THREAT LEVEL
+            </span>
+
+            <span
+                id="threat-level"
+                class="row-value green">
+
+                NOMINAL
+
+            </span>
+
+        </div>
+
+    </div>
+
+
+    <!-- TIMELINE -->
+
+    <div class="card timeline">
+
+        <div class="card-title">
+            <span>
+                MISSION TIMELINE
+            </span>
+        </div>
+
+
+        <div
+            id="tl-launch"
+            class="timeline-item active">
+
+            00:00:00 &nbsp; MISSION START
+
+        </div>
+
+
+        <div
+            id="tl-orbit"
+            class="timeline-item">
+
+            00:00:08 &nbsp; ORBIT ESTABLISHED
+
+        </div>
+
+
+        <div
+            id="tl-debris"
+            class="timeline-item">
+
+            00:00:18 &nbsp; DEBRIS FIELD DETECTED
+
+        </div>
+
+
+        <div
+            id="tl-warning"
+            class="timeline-item">
+
+            00:00:28 &nbsp; COLLISION WARNING
+
+        </div>
+
+
+        <div
+            id="tl-error"
+            class="timeline-item">
+
+            00:00:34 &nbsp; THRUST ERROR
+
+        </div>
+
+
+        <div
+            id="tl-correction"
+            class="timeline-item">
+
+            00:00:44 &nbsp; AI CORRECTION
+
+        </div>
+
+
+        <div
+            id="tl-impact"
+            class="timeline-item">
+
+            00:00:52 &nbsp; IMPACT EVENT
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =======================================================
+     RIGHT
+======================================================= -->
+
+<div class="hud right-column">
+
+
+    <!-- AI -->
+
+    <div class="card ai-card">
+
+        <div class="card-title">
+
+            <span>
+                AI PREDICTION ENGINE
+            </span>
+
+            <span class="blue">
+                NEX-ML
+            </span>
+
+        </div>
+
+
+        <div class="ai-status">
+
+            <span class="ai-label">
+                MODEL STATUS
+            </span>
+
+            <span class="ai-badge">
+                ACTIVE
+            </span>
+
+        </div>
+
+
+        <div
+            id="ai-probability"
+            class="ai-probability">
+
+            0.000001
+
+        </div>
+
+
+        <div
+            id="ai-risk"
+            class="ai-risk">
+
+            NOMINAL
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                CONFIDENCE
+            </span>
+
+            <span
+                id="confidence"
+                class="row-value blue">
+
+                98.7 %
+
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                PREDICTED OUTCOME
+            </span>
+
+            <span
+                id="prediction"
+                class="row-value green">
+
+                SAFE PASS
+
+            </span>
+
+        </div>
+
+
+        <div class="row">
+
+            <span class="row-label">
+                TIME TO EVENT
+            </span>
+
+            <span
+                id="time-event"
+                class="row-value">
+
+                --:--:--
+
+            </span>
+
+        </div>
+
+    </div>
+
+
+    <!-- MANEUVER -->
+
+    <div class="card decision">
+
+        <div class="card-title">
+
+            <span>
+                AI MANEUVER MODULE
+            </span>
+
+            <span
+                id="maneuver-state"
+                class="green">
+
+                STANDBY
+
+            </span>
+
+        </div>
+
+
+        <div class="decision-line">
+
+            <span>
+                ANALYSIS
+            </span>
+
+            <span
+                id="analysis">
+
+                READY
+
+            </span>
+
+        </div>
+
+
+        <div class="decision-line">
+
+            <span>
+                ΔV REQUIRED
+            </span>
+
+            <span
+                id="delta-v">
+
+                0.00 m/s
+
+            </span>
+
+        </div>
+
+
+        <div class="decision-line">
+
+            <span>
+                BURN DURATION
+            </span>
+
+            <span
+                id="burn">
+
+                0.00 s
+
+            </span>
+
+        </div>
+
+
+        <div class="decision-line">
+
+            <span>
+                FUEL COST
+            </span>
+
+            <span
+                id="fuel-cost">
+
+                0.00 %
+
+            </span>
+
+        </div>
+
+
+        <div class="decision-line">
+
+            <span>
+                MODEL ACTION
+            </span>
+
+            <span
+                id="model-action">
+
+                MONITOR
+
+            </span>
+
+        </div>
+
+
+        <button
+            id="execute-button"
+            class="execute"
+            onclick="activateAvoidance()">
+
+            EXECUTE AI CORRECTION
+
+        </button>
+
+    </div>
+
+
+    <!-- ALERTS -->
+
+    <div class="card alerts">
+
+        <div class="card-title">
+            <span>
+                SYSTEM ALERTS
+            </span>
+        </div>
+
+
+        <div
+            id="alert-thrust"
+            class="alert-line">
+
+            <span class="alert-dot"></span>
+
+            THRUST ERROR NOT DETECTED
+
+        </div>
+
+
+        <div
+            id="alert-collision"
+            class="alert-line">
+
+            <span class="alert-dot"></span>
+
+            COLLISION RISK NOMINAL
+
+        </div>
+
+
+        <div
+            id="alert-debris"
+            class="alert-line">
+
+            <span class="alert-dot"></span>
+
+            DEBRIS FIELD MONITORING
+
+        </div>
+
+
+        <div
+            id="alert-ai"
+            class="alert-line">
+
+            <span class="alert-dot"></span>
+
+            AI CORRECTION AVAILABLE
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =======================================================
+     CONTROLS
+======================================================= -->
+
+<div class="hud controls interactive">
+
+    <button
+        class="btn launch"
+        onclick="launchMission()">
+
+        01 // LAUNCH & PREDICT
+
+    </button>
+
+
+    <button
+        class="btn"
+        onclick="startCruise()">
+
+        02 // LEO CRUISE
+
+    </button>
+
+
+    <button
+        class="btn error"
+        onclick="triggerThrustError()">
+
+        03 // INJECT THRUST ERROR
+
+    </button>
+
+
+    <button
+        class="btn ai"
+        onclick="activateAvoidance()">
+
+        04 // AI CORRECTIVE BURN
+
+    </button>
+
+
+    <button
+        class="btn"
+        onclick="triggerImpactDemo()">
+
+        05 // IMPACT DEMO
+
+    </button>
+
+
+    <button
+        class="btn reset"
+        onclick="resetSimulation()">
+
+        ↺ RESET
+
+    </button>
+
+</div>
+
+
+<!-- =======================================================
+     BOTTOM STATUS
+======================================================= -->
+
+<div class="hud bottom-status">
+
+    <div class="status-group">
+
+        MISSION STATUS:
+
+        <span
+            id="mission-status"
+            class="status-value status-safe">
+
+            STANDBY
+
+        </span>
+
+    </div>
+
+
+    <div class="status-group">
+
+        OPERATION:
+
+        <span
+            id="operation"
+            class="status-value">
+
+            STANDBY
+
+        </span>
+
+    </div>
+
+
+    <div class="status-group">
+
+        AUTO-CORRECTION:
+
+        <span
+            id="auto"
+            class="status-value">
+
+            READY
+
+        </span>
+
+    </div>
+
+
+    <div class="status-group">
+
+        GROUND LINK:
+
+        <span class="status-value status-safe">
+
+            STRONG
+
+        </span>
+
+    </div>
+
+
+    <div class="status-group">
+
+        DATA RATE:
+
+        <span class="status-value">
+            2.4 Gbps
+        </span>
+
+    </div>
+
+</div>
+
+
+<script>
+
+/* =========================================================
+   NEXORBIT
+   ORBITAL INTELLIGENCE SIMULATION
+========================================================= */
+
+
+/* =========================================================
+   CONSTANTS
+========================================================= */
+
+const EARTH_RADIUS_KM = 6371;
+
+const SCALE = 1 / 1000;
+
+const EARTH_RADIUS =
+    EARTH_RADIUS_KM * SCALE;
+
+const SAT_ALTITUDE =
+    580;
+
+const SAT_RADIUS =
+    EARTH_RADIUS +
+    SAT_ALTITUDE * SCALE;
+
+const SAFE_ALTITUDE =
+    930;
+
+const SAFE_RADIUS =
+    EARTH_RADIUS +
+    SAFE_ALTITUDE * SCALE;
+
+const INCLINATION =
+    THREE.MathUtils.degToRad(51.64);
+
+const GM =
+    398600.4418;
+
+
+/* =========================================================
+   THREE VARIABLES
+========================================================= */
+
+let scene;
+
+let camera;
+
+let renderer;
+
+let controls;
+
+let earth;
+
+let clouds;
+
+let atmosphere;
+
+let stars;
+
+let nexorbit;
+
+let targetDebris;
+
+let debrisField;
+
+let explosionGroup;
+
+let nominalOrbit;
+
+let errorOrbit;
+
+let correctionOrbit;
+
+let thrustVector;
+
+let collisionMarker;
+
+
+/* =========================================================
+   STATE
+========================================================= */
+
+let simulationState =
+    "STANDBY";
+
+let simulationTime =
+    0;
+
+let satelliteAngle =
+    0;
+
+let launchProgress =
+    0;
+
+let errorProgress =
+    0;
+
+let avoidanceProgress =
+    0;
+
+let collisionTriggered =
+    false;
+
+let explosionTime =
+    0;
+
+let missionStarted =
+    false;
+
+let clock =
+    new THREE.Clock();
+
+
+/* =========================================================
+   DEBRIS DATA
+========================================================= */
+
+const debrisData = [];
+
+const DEBRIS_COUNT = 1200;
+
+
+/* =========================================================
+   INIT
+========================================================= */
+
+function init(){
+
+    scene =
+        new THREE.Scene();
+
+
+    scene.background =
+        new THREE.Color(
+            0x010409
+        );
+
+
+    scene.fog =
+        new THREE.FogExp2(
+            0x010409,
+            0.004
+        );
+
+
+    camera =
+        new THREE.PerspectiveCamera(
+            42,
+            window.innerWidth /
+            window.innerHeight,
+            0.05,
+            1000
+        );
+
+
+    camera.position.set(
+        15,
+        8,
+        18
+    );
+
+
+    renderer =
+        new THREE.WebGLRenderer({
+            antialias:true,
+            powerPreference:
+                "high-performance"
+        });
+
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+
+
+    renderer.setPixelRatio(
+        Math.min(
+            window.devicePixelRatio,
+            2
+        )
+    );
+
+
+    renderer.outputEncoding =
+        THREE.sRGBEncoding;
+
+
+    renderer.toneMapping =
+        THREE.ACESFilmicToneMapping;
+
+
+    renderer.toneMappingExposure =
+        1.25;
+
+
+    document
+        .getElementById(
+            "canvas-container"
+        )
+        .appendChild(
+            renderer.domElement
+        );
+
+
+    controls =
+        new THREE.OrbitControls(
+            camera,
+            renderer.domElement
+        );
+
+
+    controls.enableDamping =
+        true;
+
+    controls.dampingFactor =
+        0.045;
+
+    controls.minDistance =
+        7.2;
+
+    controls.maxDistance =
+        50;
+
+    controls.target.set(
+        0,
+        0,
+        0
+    );
+
+
+    setupLighting();
+
+    createStarfield();
+
+    createEarth();
+
+    createOrbits();
+
+    createDebris();
+
+    createTargetDebris();
+
+    createSatellite();
+
+    createCollisionMarker();
+
+    createExplosionSystem();
+
+
+    window.addEventListener(
+        "resize",
+        onResize
+    );
+
+
+    animate();
+}
+
+
+/* =========================================================
+   LIGHTING
+========================================================= */
+
+function setupLighting(){
+
+    const ambient =
+        new THREE.AmbientLight(
+            0x7895b2,
+            0.45
+        );
+
+    scene.add(
+        ambient
+    );
+
+
+    const sun =
+        new THREE.DirectionalLight(
+            0xffffff,
+            3.2
+        );
+
+    sun.position.set(
+        25,
+        15,
+        20
+    );
+
+    scene.add(
+        sun
+    );
+
+
+    const rim =
+        new THREE.DirectionalLight(
+            0x38bdf8,
+            1.2
+        );
+
+    rim.position.set(
+        -20,
+        -8,
+        -25
+    );
+
+    scene.add(
+        rim
+    );
+
+}
+
+
+/* =========================================================
+   STARFIELD
+========================================================= */
+
+function createStarfield(){
+
+    const geometry =
+        new THREE.BufferGeometry();
+
+    const count =
+        5000;
+
+    const positions =
+        new Float32Array(
+            count * 3
+        );
+
+
+    for(
+        let i = 0;
+        i < count;
+        i++
+    ){
+
+        const radius =
+            90 +
+            Math.random() * 170;
+
+        const theta =
+            Math.random() *
+            Math.PI * 2;
+
+        const phi =
+            Math.acos(
+                2 * Math.random() - 1
+            );
+
+
+        positions[i * 3] =
+            radius *
+            Math.sin(phi) *
+            Math.cos(theta);
+
+        positions[i * 3 + 1] =
+            radius *
+            Math.cos(phi);
+
+        positions[i * 3 + 2] =
+            radius *
+            Math.sin(phi) *
+            Math.sin(theta);
+
+    }
+
+
+    geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(
+            positions,
+            3
+        )
+    );
+
+
+    const material =
+        new THREE.PointsMaterial({
+
+            color:
+                0xbdd7ff,
+
+            size:
+                .065,
+
+            transparent:
+                true,
+
+            opacity:
+                .8,
+
+            sizeAttenuation:
+                true
+        });
+
+
+    stars =
+        new THREE.Points(
+            geometry,
+            material
+        );
+
+
+    scene.add(
+        stars
+    );
+
+}
+
+
+/* =========================================================
+   REALISTIC EARTH
+========================================================= */
+
+function createEarth(){
+
+    const textureLoader =
+        new THREE.TextureLoader();
+
+
+    const earthTexture =
+        textureLoader.load(
+            "https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg"
+        );
+
+
+    const normalTexture =
+        textureLoader.load(
+            "https://threejs.org/examples/textures/planets/earth_normal_2048.jpg"
+        );
+
+
+    const specularTexture =
+        textureLoader.load(
+            "https://threejs.org/examples/textures/planets/earth_specular_2048.jpg"
+        );
+
+
+    earthTexture.encoding =
+        THREE.sRGBEncoding;
+
+
+    const geometry =
+        new THREE.SphereGeometry(
+            EARTH_RADIUS,
+            128,
+            128
+        );
+
+
+    const material =
+        new THREE.MeshPhongMaterial({
+
+            map:
+                earthTexture,
+
+            normalMap:
+                normalTexture,
+
+            normalScale:
+                new THREE.Vector2(
+                    .65,
+                    .65
+                ),
+
+            specularMap:
+                specularTexture,
+
+            specular:
+                new THREE.Color(
+                    0x3a5f73
+                ),
+
+            shininess:
+                18
+        });
+
+
+    earth =
+        new THREE.Mesh(
+            geometry,
+            material
+        );
+
+
+    scene.add(
+        earth
+    );
+
+
+    /* CLOUDS */
+
+    const cloudTexture =
+        textureLoader.load(
+            "https://threejs.org/examples/textures/planets/earth_clouds_1024.png"
+        );
+
+
+    const cloudGeometry =
+        new THREE.SphereGeometry(
+            EARTH_RADIUS * 1.008,
+            96,
+            96
+        );
+
+
+    const cloudMaterial =
+        new THREE.MeshPhongMaterial({
+
+            map:
+                cloudTexture,
+
+            transparent:
+                true,
+
+            opacity:
+                .42,
+
+            depthWrite:
+                false
+        });
+
+
+    clouds =
+        new THREE.Mesh(
+            cloudGeometry,
+            cloudMaterial
+        );
+
+
+    scene.add(
+        clouds
+    );
+
+
+    /* ATMOSPHERE */
+
+    const atmosphereGeometry =
+        new THREE.SphereGeometry(
+            EARTH_RADIUS * 1.045,
+            96,
+            96
+        );
+
+
+    const atmosphereMaterial =
+        new THREE.MeshBasicMaterial({
+
+            color:
+                0x38bdf8,
+
+            transparent:
+                true,
+
+            opacity:
+                .13,
+
+            side:
+                THREE.BackSide,
+
+            blending:
+                THREE.AdditiveBlending,
+
+            depthWrite:
+                false
+        });
+
+
+    atmosphere =
+        new THREE.Mesh(
+            atmosphereGeometry,
+            atmosphereMaterial
+        );
+
+
+    scene.add(
+        atmosphere
+    );
+
+}
+
+
+/* =========================================================
+   ORBIT PATH HELPER
+========================================================= */
+
+function orbitPoint(
+    radius,
+    angle,
+    inclination
+){
+
+    return new THREE.Vector3(
+
+        radius *
+        Math.cos(angle),
+
+        radius *
+        Math.sin(angle) *
+        Math.sin(inclination),
+
+        radius *
+        Math.sin(angle) *
+        Math.cos(inclination)
+
+    );
+
+}
+
+
+/* =========================================================
+   ORBIT CREATION
+========================================================= */
+
+function createOrbitLine(
+    radius,
+    color,
+    opacity,
+    dashed
+){
+
+    const points = [];
+
+    for(
+        let i = 0;
+        i <= 360;
+        i++
+    ){
+
+        const angle =
+            i / 360 *
+            Math.PI * 2;
+
+        points.push(
+            orbitPoint(
+                radius,
+                angle,
+                INCLINATION
+            )
+        );
+
+    }
+
+
+    const geometry =
+        new THREE.BufferGeometry()
+            .setFromPoints(
+                points
+            );
+
+
+    let material;
+
+
+    if(dashed){
+
+        material =
+            new THREE.LineDashedMaterial({
+
+                color:
+                    color,
+
+                dashSize:
+                    .18,
+
+                gapSize:
+                    .10,
+
+                transparent:
+                    true,
+
+                opacity:
+                    opacity
+            });
+
+    }else{
+
+        material =
+            new THREE.LineBasicMaterial({
+
+                color:
+                    color,
+
+                transparent:
+                    true,
+
+                opacity:
+                    opacity
+            });
+
+    }
+
+
+    const line =
+        new THREE.Line(
+            geometry,
+            material
+        );
+
+
+    if(dashed){
+
+        line.computeLineDistances();
+
+    }
+
+
+    scene.add(
+        line
+    );
+
+
+    return line;
+
+}
+
+
+/* =========================================================
+   ORBITS
+========================================================= */
+
+function createOrbits(){
+
+    nominalOrbit =
+        createOrbitLine(
+            SAT_RADIUS,
+            0x22c55e,
+            .42,
+            true
+        );
+
+
+    correctionOrbit =
+        createOrbitLine(
+            SAFE_RADIUS,
+            0x38bdf8,
+            .55,
+            true
+        );
+
+
+    /* ERROR ORBIT */
+
+    const points = [];
+
+
+    for(
+        let i = 0;
+        i <= 360;
+        i++
+    ){
+
+        const t =
+            i / 360 *
+            Math.PI * 2;
+
+
+        const radialDrift =
+            .18 *
+            Math.sin(
+                t * 2
+            );
+
+
+        const incDrift =
+            THREE.MathUtils.degToRad(
+                7 *
+                Math.sin(t)
+            );
+
+
+        const radius =
+            SAT_RADIUS +
+            radialDrift;
+
+
+        points.push(
+            orbitPoint(
+                radius,
+                t,
+                INCLINATION +
+                incDrift
+            )
+        );
+
+    }
+
+
+    const geometry =
+        new THREE.BufferGeometry()
+            .setFromPoints(
+                points
+            );
+
+
+    const material =
+        new THREE.LineDashedMaterial({
+
+            color:
+                0xef4444,
+
+            dashSize:
+                .22,
+
+            gapSize:
+                .11,
+
+            transparent:
+                true,
+
+            opacity:
+                0
+        });
+
+
+    errorOrbit =
+        new THREE.Line(
+            geometry,
+            material
+        );
+
+
+    errorOrbit.computeLineDistances();
+
+
+    scene.add(
+        errorOrbit
+    );
+
+}
+
+
+/* =========================================================
+   DEBRIS FIELD
+========================================================= */
+
+function createDebris(){
+
+    const geometry =
+        new THREE.BufferGeometry();
+
+
+    const positions =
+        new Float32Array(
+            DEBRIS_COUNT * 3
+        );
+
+
+    const colors =
+        new Float32Array(
+            DEBRIS_COUNT * 3
+        );
+
+
+    const color =
+        new THREE.Color();
+
+
+    for(
+        let i = 0;
+        i < DEBRIS_COUNT;
+        i++
+    ){
+
+        const altitude =
+            500 +
+            Math.random() *
+            450;
+
+
+        const radius =
+            EARTH_RADIUS +
+            altitude * SCALE;
+
+
+        const inclination =
+            THREE.MathUtils.degToRad(
+                20 +
+                Math.random() * 100
+            );
+
+
+        const angle =
+            Math.random() *
+            Math.PI * 2;
+
+
+        const position =
+            orbitPoint(
+                radius,
+                angle,
+                inclination
+            );
+
+
+        positions[i * 3] =
+            position.x;
+
+        positions[i * 3 + 1] =
+            position.y;
+
+        positions[i * 3 + 2] =
+            position.z;
+
+
+        color.setHSL(
+            .58 +
+            Math.random() * .08,
+            .15,
+            .35 +
+            Math.random() * .3
+        );
+
+
+        colors[i * 3] =
+            color.r;
+
+        colors[i * 3 + 1] =
+            color.g;
+
+        colors[i * 3 + 2] =
+            color.b;
+
+
+        debrisData.push({
+
+            radius:
+                radius,
+
+            angle:
+                angle,
+
+            inclination:
+                inclination,
+
+            speed:
+                .0015 +
+                Math.random() * .0025
+
+        });
+
+    }
+
+
+    geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(
+            positions,
+            3
+        )
+    );
+
+
+    geometry.setAttribute(
+        "color",
+        new THREE.BufferAttribute(
+            colors,
+            3
+        )
+    );
+
+
+    const material =
+        new THREE.PointsMaterial({
+
+            size:
+                .028,
+
+            vertexColors:
+                true,
+
+            transparent:
+                true,
+
+            opacity:
+                .7,
+
+            sizeAttenuation:
+                true
+        });
+
+
+    debrisField =
+        new THREE.Points(
+            geometry,
+            material
+        );
+
+
+    scene.add(
+        debrisField
+    );
+
+}
+
+
+/* =========================================================
+   TARGET DEBRIS
+========================================================= */
+
+function createTargetDebris(){
+
+    const group =
+        new THREE.Group();
+
+
+    const core =
+        new THREE.Mesh(
+
+            new THREE.IcosahedronGeometry(
+                .085,
+                1
+            ),
+
+            new THREE.MeshStandardMaterial({
+
+                color:
+                    0xef4444,
+
+                emissive:
+                    0x7f1d1d,
+
+                emissiveIntensity:
+                    2.5,
+
+                metalness:
+                    .8,
+
+                roughness:
+                    .25
+
+            })
+
+        );
+
+
+    group.add(
+        core
+    );
+
+
+    const glow =
+        new THREE.Mesh(
+
+            new THREE.SphereGeometry(
+                .15,
+                20,
+                20
+            ),
+
+            new THREE.MeshBasicMaterial({
+
+                color:
+                    0xef4444,
+
+                transparent:
+                    true,
+
+                opacity:
+                    .14,
+
+                blending:
+                    THREE.AdditiveBlending
+
+            })
+
+        );
+
+
+    group.add(
+        glow
+    );
+
+
+    targetDebris =
+        group;
+
+
+    scene.add(
+        targetDebris
+    );
+
+}
+
+
+/* =========================================================
+   SATELLITE
+========================================================= */
+
+function createSatellite(){
+
+    nexorbit =
+        new THREE.Group();
+
+
+    /* BODY */
+
+    const body =
+        new THREE.Mesh(
+
+            new THREE.BoxGeometry(
+                .13,
+                .13,
+                .22
+            ),
+
+            new THREE.MeshStandardMaterial({
+
+                color:
+                    0xfacc15,
+
+                metalness:
+                    .85,
+
+                roughness:
+                    .2,
+
+                emissive:
+                    0x4d3b00,
+
+                emissiveIntensity:
+                    .15
+
+            })
+
+        );
+
+
+    nexorbit.add(
+        body
+    );
+
+
+    /* SOLAR PANEL */
+
+    const panelMaterial =
+        new THREE.MeshStandardMaterial({
+
+            color:
+                0x075985,
+
+            metalness:
+                .5,
+
+            roughness:
+                .3
+
+        });
+
+
+    const leftPanel =
+        new THREE.Mesh(
+
+            new THREE.BoxGeometry(
+                .38,
+                .018,
+                .11
+            ),
+
+            panelMaterial
+
+        );
+
+
+    leftPanel.position.x =
+        -.26;
+
+
+    nexorbit.add(
+        leftPanel
+    );
+
+
+    const rightPanel =
+        new THREE.Mesh(
+
+            new THREE.BoxGeometry(
+                .38,
+                .018,
+                .11
+            ),
+
+            panelMaterial
+
+        );
+
+
+    rightPanel.position.x =
+        .26;
+
+
+    nexorbit.add(
+        rightPanel
+    );
+
+
+    /* ANTENNA */
+
+    const antenna =
+        new THREE.Mesh(
+
+            new THREE.CylinderGeometry(
+                .008,
+                .008,
+                .20,
+                8
+            ),
+
+            new THREE.MeshBasicMaterial({
+                color:
+                    0xe2e8f0
+            })
+
+        );
+
+
+    antenna.rotation.z =
+        Math.PI / 2;
+
+
+    antenna.position.y =
+        .10;
+
+
+    nexorbit.add(
+        antenna
+    );
+
+
+    nexorbit.scale.setScalar(
+        1.35
+    );
+
+
+    nexorbit.position.set(
+        0,
+        -EARTH_RADIUS - .3,
+        0
+    );
+
+
+    scene.add(
+        nexorbit
+    );
+
+}
+
+
+/* =========================================================
+   COLLISION MARKER
+========================================================= */
+
+function createCollisionMarker(){
+
+    collisionMarker =
+        new THREE.Group();
+
+
+    const ring =
+        new THREE.Mesh(
+
+            new THREE.RingGeometry(
+                .12,
+                .16,
+                32
+            ),
+
+            new THREE.MeshBasicMaterial({
+
+                color:
+                    0xef4444,
+
+                transparent:
+                    true,
+
+                opacity:
+                    .85,
+
+                side:
+                    THREE.DoubleSide
+
+            })
+
+        );
+
+
+    collisionMarker.add(
+        ring
+    );
+
+
+    collisionMarker.visible =
+        false;
+
+
+    scene.add(
+        collisionMarker
+    );
+
+}
+
+
+/* =========================================================
+   EXPLOSION SYSTEM
+========================================================= */
+
+function createExplosionSystem(){
+
+    explosionGroup =
+        new THREE.Group();
+
+
+    explosionGroup.visible =
+        false;
+
+
+    scene.add(
+        explosionGroup
+    );
+
+}
+
+
+/* =========================================================
+   START EXPLOSION
+========================================================= */
+
+function createExplosion(
+    position
+){
+
+    if(
+        collisionTriggered
+    ){
+
+        return;
+
+    }
+
+
+    collisionTriggered =
+        true;
+
+
+    simulationState =
+        "IMPACT";
+
+
+    explosionTime =
+        0;
+
+
+    explosionGroup.clear();
+
+
+    explosionGroup.position.copy(
+        position
+    );
+
+
+    explosionGroup.visible =
+        true;
+
+
+    nexorbit.visible =
+        false;
+
+
+    /* SCREEN FLASH */
+
+    document
+        .getElementById(
+            "impact-overlay"
+        )
+        .classList.remove(
+            "active"
+        );
+
+
+    void document
+        .getElementById(
+            "impact-overlay"
+        )
+        .offsetWidth;
+
+
+    document
+        .getElementById(
+            "impact-overlay"
+        )
+        .classList.add(
+            "active"
+        );
+
+
+    /* CORE */
+
+    const core =
+        new THREE.Mesh(
+
+            new THREE.SphereGeometry(
+                .18,
+                32,
+                32
+            ),
+
+            new THREE.MeshBasicMaterial({
+
+                color:
+                    0xffffff,
+
+                transparent:
+                    true,
+
+                opacity:
+                    1,
+
+                blending:
+                    THREE.AdditiveBlending,
+
+                depthWrite:
+                    false
+
+            })
+
+        );
+
+
+    core.name =
+        "core";
+
+
+    explosionGroup.add(
+        core
+    );
+
+
+    /* FIREBALL */
+
+    const fireball =
+        new THREE.Mesh(
+
+            new THREE.SphereGeometry(
+                .22,
+                32,
+                32
+            ),
+
+            new THREE.MeshBasicMaterial({
+
+                color:
+                    0xff7a18,
+
+                transparent:
+                    true,
+
+                opacity:
+                    .9,
+
+                blending:
+                    THREE.AdditiveBlending,
+
+                depthWrite:
+                    false
+
+            })
+
+        );
+
+
+    fireball.name =
+        "fireball";
+
+
+    explosionGroup.add(
+        fireball
+    );
+
+
+    /* INNER FIRE */
+
+    const inner =
+        new THREE.Mesh(
+
+            new THREE.SphereGeometry(
+                .12,
+                24,
+                24
+            ),
+
+            new THREE.MeshBasicMaterial({
+
+                color:
+                    0xffffcc,
+
+                transparent:
+                    true,
+
+                opacity:
+                    1,
+
+                blending:
+                    THREE.AdditiveBlending,
+
+                depthWrite:
+                    false
+
+            })
+
+        );
+
+
+    inner.name =
+        "inner";
+
+
+    explosionGroup.add(
+        inner
+    );
+
+
+    /* SHOCKWAVE */
+
+    const shockwave =
+        new THREE.Mesh(
+
+            new THREE.SphereGeometry(
+                .25,
+                48,
+                48
+            ),
+
+            new THREE.MeshBasicMaterial({
+
+                color:
+                    0xff6b35,
+
+                wireframe:
+                    true,
+
+                transparent:
+                    true,
+
+                opacity:
+                    .9,
+
+                blending:
+                    THREE.AdditiveBlending
+
+            })
+
+        );
+
+
+    shockwave.name =
+        "shockwave";
+
+
+    explosionGroup.add(
+        shockwave
+    );
+
+
+    /* PARTICLES */
+
+    const particleCount =
+        700;
+
+
+    const geometry =
+        new THREE.BufferGeometry();
+
+
+    const positions =
+        new Float32Array(
+            particleCount * 3
+        );
+
+
+    const velocities = [];
+
+
+    for(
+        let i = 0;
+        i < particleCount;
+        i++
+    ){
+
+        positions[i * 3] =
+            0;
+
+        positions[i * 3 + 1] =
+            0;
+
+        positions[i * 3 + 2] =
+            0;
+
+
+        const direction =
+            new THREE.Vector3(
+
+                Math.random() - .5,
+
+                Math.random() - .5,
+
+                Math.random() - .5
+
+            ).normalize();
+
+
+        const velocity =
+            direction.multiplyScalar(
+
+                .025 +
+                Math.random() * .13
+
+            );
+
+
+        velocities.push(
+            velocity
+        );
+
+    }
+
+
+    geometry.setAttribute(
+
+        "position",
+
+        new THREE.BufferAttribute(
+            positions,
+            3
+        )
+
+    );
+
+
+    const material =
+        new THREE.PointsMaterial({
+
+            color:
+                0xffa33a,
+
+            size:
+                .065,
+
+            transparent:
+                true,
+
+            opacity:
+                1,
+
+            blending:
+                THREE.AdditiveBlending,
+
+            depthWrite:
+                false
+
+        });
+
+
+    const particles =
+        new THREE.Points(
+            geometry,
+            material
+        );
+
+
+    particles.name =
+        "particles";
+
+
+    particles.userData.velocities =
+        velocities;
+
+
+    explosionGroup.add(
+        particles
+    );
+
+
+    /* RED DEBRIS */
+
+    const debrisCount =
+        220;
+
+
+    const debrisGeometry =
+        new THREE.BufferGeometry();
+
+
+    const debrisPositions =
+        new Float32Array(
+            debrisCount * 3
+        );
+
+
+    const debrisVelocities =
+        [];
+
+
+    for(
+        let i = 0;
+        i < debrisCount;
+        i++
+    ){
+
+        debrisPositions[i * 3] =
+            0;
+
+        debrisPositions[i * 3 + 1] =
+            0;
+
+        debrisPositions[i * 3 + 2] =
+            0;
+
+
+        const direction =
+            new THREE.Vector3(
+
+                Math.random() - .5,
+
+                Math.random() - .5,
+
+                Math.random() - .5
+
+            ).normalize();
+
+
+        debrisVelocities.push(
+
+            direction.multiplyScalar(
+
+                .008 +
+                Math.random() * .065
+
+            )
+
+        );
+
+    }
+
+
+    debrisGeometry.setAttribute(
+
+        "position",
+
+        new THREE.BufferAttribute(
+            debrisPositions,
+            3
+        )
+
+    );
+
+
+    const debrisMaterial =
+        new THREE.PointsMaterial({
+
+            color:
+                0xef4444,
+
+            size:
+                .035,
+
+            transparent:
+                true,
+
+            opacity:
+                1,
+
+            blending:
+                THREE.AdditiveBlending,
+
+            depthWrite:
+                false
+
+        });
+
+
+    const debrisParticles =
+        new THREE.Points(
+            debrisGeometry,
+            debrisMaterial
+        );
+
+
+    debrisParticles.name =
+        "debris";
+
+
+    debrisParticles.userData.velocities =
+        debrisVelocities;
+
+
+    explosionGroup.add(
+        debrisParticles
+    );
+
+
+    /* POINT LIGHT */
+
+    const light =
+        new THREE.PointLight(
+            0xff6b35,
+            25,
+            9
+        );
+
+
+    light.name =
+        "light";
+
+
+    explosionGroup.add(
+        light
+    );
+
+
+    /* STATUS */
+
+    setCriticalUI();
+
+}
+
+
+/* =========================================================
+   UPDATE EXPLOSION
+========================================================= */
+
+function updateExplosion(){
+
+    if(
+        !explosionGroup.visible
+    ){
+
+        return;
+
+    }
+
+
+    explosionTime +=
+        .025;
+
+
+    const t =
+        explosionTime;
+
+
+    const core =
+        explosionGroup.getObjectByName(
+            "core"
+        );
+
+
+    const fireball =
+        explosionGroup.getObjectByName(
+            "fireball"
+        );
+
+
+    const inner =
+        explosionGroup.getObjectByName(
+            "inner"
+        );
+
+
+    const shockwave =
+        explosionGroup.getObjectByName(
+            "shockwave"
+        );
+
+
+    const particles =
+        explosionGroup.getObjectByName(
+            "particles"
+        );
+
+
+    const debris =
+        explosionGroup.getObjectByName(
+            "debris"
+        );
+
+
+    const light =
+        explosionGroup.getObjectByName(
+            "light"
+        );
+
+
+    /* CORE */
+
+    if(core){
+
+        const scale =
+            1 +
+            t * 2.8;
+
+
+        core.scale.setScalar(
+            scale
+        );
+
+
+        core.material.opacity =
+            Math.max(
+                0,
+                1 -
+                t * 1.9
+            );
+
+    }
+
+
+    /* FIREBALL */
+
+    if(fireball){
+
+        fireball.scale.setScalar(
+
+            1 +
+            t * 5
+
+        );
+
+
+        fireball.material.opacity =
+            Math.max(
+                0,
+                .9 -
+                t * 1.15
+            );
+
+    }
+
+
+    /* INNER */
+
+    if(inner){
+
+        inner.scale.setScalar(
+
+            1 +
+            t * 7
+
+        );
+
+
+        inner.material.opacity =
+            Math.max(
+                0,
+                1 -
+                t * 2.2
+            );
+
+    }
+
+
+    /* SHOCKWAVE */
+
+    if(shockwave){
+
+        shockwave.scale.setScalar(
+
+            1 +
+            t * 7
+
+        );
+
+
+        shockwave.material.opacity =
+            Math.max(
+                0,
+                .9 -
+                t * .8
+            );
+
+    }
+
+
+    /* PARTICLES */
+
+    if(particles){
+
+        const positions =
+            particles
+                .geometry
+                .attributes
+                .position
+                .array;
+
+
+        const velocities =
+            particles
+                .userData
+                .velocities;
+
+
+        for(
+            let i = 0;
+            i < velocities.length;
+            i++
+        ){
+
+            positions[i * 3] +=
+                velocities[i].x;
+
+            positions[i * 3 + 1] +=
+                velocities[i].y;
+
+            positions[i * 3 + 2] +=
+                velocities[i].z;
+
+        }
+
+
+        particles
+            .geometry
+            .attributes
+            .position
+            .needsUpdate =
+            true;
+
+
+        particles.material.opacity =
+            Math.max(
+                0,
+                1 -
+                t * .9
+            );
+
+    }
+
+
+    /* RED DEBRIS */
+
+    if(debris){
+
+        const positions =
+            debris
+                .geometry
+                .attributes
+                .position
+                .array;
+
+
+        const velocities =
+            debris
+                .userData
+                .velocities;
+
+
+        for(
+            let i = 0;
+            i < velocities.length;
+            i++
+        ){
+
+            positions[i * 3] +=
+                velocities[i].x;
+
+            positions[i * 3 + 1] +=
+                velocities[i].y;
+
+            positions[i * 3 + 2] +=
+                velocities[i].z;
+
+        }
+
+
+        debris
+            .geometry
+            .attributes
+            .position
+            .needsUpdate =
+            true;
+
+
+        debris.material.opacity =
+            Math.max(
+                0,
+                1 -
+                t * .75
+            );
+
+    }
+
+
+    /* LIGHT */
+
+    if(light){
+
+        light.intensity =
+            25 *
+            Math.max(
+                0,
+                1 -
+                t * 2.2
+            );
+
+    }
+
+
+    if(t > 3.5){
+
+        explosionGroup.visible =
+            false;
+
+    }
+
+}
+
+
+/* =========================================================
+   SATELLITE POSITION
+========================================================= */
+
+function setSatellitePosition(
+    radius,
+    angle,
+    inclination
+){
+
+    nexorbit.position.copy(
+
+        orbitPoint(
+            radius,
+            angle,
+            inclination
+        )
+
+    );
+
+}
+
+
+/* =========================================================
+   LAUNCH
+========================================================= */
+
+function launchMission(){
+
+    simulationState =
+        "LAUNCHING";
+
+
+    missionStarted =
+        true;
+
+
+    launchProgress =
+        0;
+
+
+    satelliteAngle =
+        -Math.PI / 2;
+
+
+    collisionTriggered =
+        false;
+
+
+    explosionGroup.visible =
+        false;
+
+
+    nexorbit.visible =
+        true;
+
+
+    nominalOrbit.material.opacity =
+        .65;
+
+
+    errorOrbit.material.opacity =
+        0;
+
+
+    correctionOrbit.material.opacity =
+        0;
+
+
+    setNormalUI();
+
+    setTimelineActive(
+        "tl-launch"
+    );
+
+}
+
+
+/* =========================================================
+   CRUISE
+========================================================= */
+
+function startCruise(){
+
+    if(!missionStarted){
+
+        launchMission();
+
+        return;
+
+    }
+
+
+    simulationState =
+        "CRUISING";
+
+
+    nominalOrbit.material.opacity =
+        .5;
+
+
+    errorOrbit.material.opacity =
+        0;
+
+
+    correctionOrbit.material.opacity =
+        0;
+
+
+    setNormalUI();
+
+    setTimelineActive(
+        "tl-orbit"
+    );
+
+}
+
+
+/* =========================================================
+   THRUST ERROR
+========================================================= */
+
+function triggerThrustError(){
+
+    if(!missionStarted){
+
+        launchMission();
+
+        setTimeout(
+            triggerThrustError,
+            700
+        );
+
+        return;
+
+    }
+
+
+    simulationState =
+        "ERROR";
+
+
+    errorProgress =
+        0;
+
+
+    collisionTriggered =
+        false;
+
+
+    explosionGroup.visible =
+        false;
+
+
+    nexorbit.visible =
+        true;
+
+
+    nominalOrbit.material.opacity =
+        .08;
+
+
+    errorOrbit.material.opacity =
+        .85;
+
+
+    correctionOrbit.material.opacity =
+        0;
+
+
+    setCriticalWarningUI();
+
+
+    setTimelineActive(
+        "tl-error"
+    );
+
+}
+
+
+/* =========================================================
+   AI AVOIDANCE
+========================================================= */
+
+function activateAvoidance(){
+
+    if(
+        simulationState !==
+        "ERROR"
+    ){
+
+        triggerThrustError();
+
+        setTimeout(
+            activateAvoidance,
+            900
+        );
+
+        return;
+
+    }
+
+
+    simulationState =
+        "AVOIDING";
+
+
+    avoidanceProgress =
+        0;
+
+
+    collisionTriggered =
+        false;
+
+
+    explosionGroup.visible =
+        false;
+
+
+    nexorbit.visible =
+        true;
+
+
+    errorOrbit.material.opacity =
+        .28;
+
+
+    correctionOrbit.material.opacity =
+        .85;
+
+
+    setAvoidanceUI();
+
+
+    setTimelineActive(
+        "tl-correction"
+    );
+
+}
+
+
+/* =========================================================
+   FORCED IMPACT DEMO
+========================================================= */
+
+function triggerImpactDemo(){
+
+    simulationState =
+        "ERROR";
+
+
+    errorProgress =
+        .78;
+
+
+    collisionTriggered =
+        false;
+
+
+    nexorbit.visible =
+        true;
+
+
+    errorOrbit.material.opacity =
+        .95;
+
+
+    nominalOrbit.material.opacity =
+        0;
+
+
+    correctionOrbit.material.opacity =
+        0;
+
+
+    setCriticalWarningUI();
+
+}
+
+
+/* =========================================================
+   RESET
+========================================================= */
+
+function resetSimulation(){
+
+    simulationState =
+        "STANDBY";
+
+
+    simulationTime =
+        0;
+
+
+    satelliteAngle =
+        0;
+
+
+    launchProgress =
+        0;
+
+
+    errorProgress =
+        0;
+
+
+    avoidanceProgress =
+        0;
+
+
+    collisionTriggered =
+        false;
+
+
+    missionStarted =
+        false;
+
+
+    explosionGroup.visible =
+        false;
+
+
+    nexorbit.visible =
+        true;
+
+
+    nexorbit.position.set(
+        0,
+        -EARTH_RADIUS - .3,
+        0
+    );
+
+
+    nominalOrbit.material.opacity =
+        .42;
+
+
+    errorOrbit.material.opacity =
+        0;
+
+
+    correctionOrbit.material.opacity =
+        .55;
+
+
+    setNormalUI();
+
+
+    document
+        .getElementById(
+            "execute-button"
+        )
+        .disabled =
+        false;
+
+}
+
+
+/* =========================================================
+   ERROR TRAJECTORY
+========================================================= */
+
+function updateErrorTrajectory(){
+
+    /*
+       The satellite follows a deterministic
+       faulty orbit.
+
+       It gradually loses orbital stability
+       and converges toward the exact debris
+       position.
+
+       This prevents the "random movement"
+       problem.
+    */
+
+
+    errorProgress +=
+        .0028;
+
+
+    satelliteAngle +=
+        .008;
+
+
+    const p =
+        Math.min(
+            errorProgress,
+            1
+        );
+
+
+    const base =
+        orbitPoint(
+            SAT_RADIUS,
+            satelliteAngle,
+            INCLINATION
+        );
+
+
+    /*
+       Create an increasing orbital drift.
+    */
+
+    const drift =
+        THREE.MathUtils.smoothstep(
+            p,
+            0,
+            1
+        );
+
+
+    const radialOffset =
+        .25 *
+        drift;
+
+
+    const faulty =
+        orbitPoint(
+            SAT_RADIUS +
+            radialOffset,
+            satelliteAngle,
+            INCLINATION +
+            THREE.MathUtils.degToRad(
+                8 * drift
+            )
+        );
+
+
+    nexorbit.position.copy(
+        faulty
+    );
+
+
+    /*
+       Collision corridor.
+
+       Once the error progresses far
+       enough, the satellite is deliberately
+       pulled toward the target debris.
+    */
+
+    if(
+        p > .35
+    ){
+
+        const convergence =
+            THREE.MathUtils.smoothstep(
+                p,
+                .35,
+                1
+            );
+
+
+        nexorbit.position.lerp(
+            targetDebris.position,
+            convergence *
+            .045
+        );
+
+    }
+
+
+    /*
+       Exact collision lock.
+
+       Once close enough, move both objects
+       to the same point and trigger explosion.
+    */
+
+    const distance =
+        nexorbit.position.distanceTo(
+            targetDebris.position
+        );
+
+
+    if(
+        distance < .12 &&
+        !collisionTriggered
+    ){
+
+        nexorbit.position.copy(
+            targetDebris.position
+        );
+
+
+        createExplosion(
+            targetDebris.position.clone()
+        );
+
+    }
+
+
+    updateTelemetry(
+        580 +
+        radialOffset * 1000,
+        7.56 -
+        drift * .12
+    );
+
+}
+
+
+/* =========================================================
+   AI AVOIDANCE
+========================================================= */
+
+function updateAvoidance(){
+
+    avoidanceProgress +=
+        .0022;
+
+
+    satelliteAngle +=
+        .0074;
+
+
+    const p =
+        Math.min(
+            avoidanceProgress,
+            1
+        );
+
+
+    /*
+       First phase:
+       remain close to faulty orbit.
+
+       Second phase:
+       gradually move outward.
+
+       Third phase:
+       settle into safe orbit.
+    */
+
+    let radius;
+
+
+    if(p < .35){
+
+        const blend =
+            THREE.MathUtils.smoothstep(
+                p,
+                0,
+                .35
+            );
+
+
+        radius =
+            THREE.MathUtils.lerp(
+                SAT_RADIUS + .22,
+                SAFE_RADIUS,
+                blend
+            );
+
+    }else{
+
+        radius =
+            SAFE_RADIUS;
+
+    }
+
+
+    const position =
+        orbitPoint(
+            radius,
+            satelliteAngle,
+            INCLINATION
+        );
+
+
+    nexorbit.position.lerp(
+        position,
+        .12
+    );
+
+
+    updateTelemetry(
+        SAFE_ALTITUDE,
+        7.38
+    );
+
+
+    if(
+        p > .15
+    ){
+
+        document
+            .getElementById(
+                "analysis"
+            )
+            .innerText =
+            "CORRECTION ACTIVE";
+
+
+        document
+            .getElementById(
+                "model-action"
+            )
+            .innerText =
+            "SAFE ORBIT";
+
+    }
+
+}
+
+
+/* =========================================================
+   LAUNCH UPDATE
+========================================================= */
+
+function updateLaunch(){
+
+    launchProgress +=
+        .0045;
+
+
+    const p =
+        Math.min(
+            launchProgress,
+            1
+        );
+
+
+    /*
+       Smooth ascent from Earth's
+       surface into LEO.
+    */
+
+    const radius =
+        THREE.MathUtils.lerp(
+            EARTH_RADIUS + .05,
+            SAT_RADIUS,
+            THREE.MathUtils.smoothstep(
+                p,
+                0,
+                1
+            )
+        );
+
+
+    satelliteAngle =
+        -Math.PI / 2 +
+        p * Math.PI;
+
+
+    setSatellitePosition(
+        radius,
+        satelliteAngle,
+        INCLINATION
+    );
+
+
+    const altitude =
+        Math.max(
+            0,
+            (radius -
+            EARTH_RADIUS) /
+            SCALE
+        );
+
+
+    const velocity =
+        Math.sqrt(
+            GM /
+            (radius / SCALE)
+        );
+
+
+    updateTelemetry(
+        altitude,
+        velocity
+    );
+
+
+    if(p > .2){
+
+        document
+            .getElementById(
+                "prediction"
+            )
+            .innerText =
+            "ORBIT CONVERGENCE";
+
+    }
+
+
+    if(p > .5){
+
+        document
+            .getElementById(
+                "analysis"
+            )
+            .innerText =
+            "PROPAGATING";
+
+    }
+
+
+    if(p > .75){
+
+        document
+            .getElementById(
+                "confidence"
+            )
+            .innerText =
+            "99.1 %";
+
+    }
+
+
+    if(
+        launchProgress >= 1
+    ){
+
+        simulationState =
+            "CRUISING";
+
+
+        setNormalUI();
+
+        setTimelineActive(
+            "tl-orbit"
+        );
+
+    }
+
+}
+
+
+/* =========================================================
+   CRUISE UPDATE
+========================================================= */
+
+function updateCruise(){
+
+    satelliteAngle +=
+        .008;
+
+
+    setSatellitePosition(
+        SAT_RADIUS,
+        satelliteAngle,
+        INCLINATION
+    );
+
+
+    updateTelemetry(
+        580,
+        7.56
+    );
+
+
+    document
+        .getElementById(
+            "prediction"
+        )
+        .innerText =
+        "SAFE PASS";
+
+
+    document
+        .getElementById(
+            "analysis"
+        )
+        .innerText =
+        "MONITORING";
+
+}
+
+
+/* =========================================================
+   TARGET DEBRIS UPDATE
+========================================================= */
+
+function updateTargetDebris(){
+
+    /*
+       Target debris travels on a
+       deterministic orbit.
+
+       Its phase is selected so that
+       the thrust-error trajectory
+       intersects it.
+    */
+
+    const angle =
+        simulationTime *
+        .007 +
+        1.25;
+
+
+    const position =
+        orbitPoint(
+            SAT_RADIUS + .015,
+            angle,
+            INCLINATION +
+            THREE.MathUtils.degToRad(
+                2.5
+            )
+        );
+
+
+    /*
+       In error mode, make the target
+       gradually align with the
+       collision corridor.
+    */
+
+    if(
+        simulationState ===
+        "ERROR"
+    ){
+
+        const alignment =
+            THREE.MathUtils.smoothstep(
+                errorProgress,
+                .20,
+                .85
+            );
+
+
+        const predicted =
+            nexorbit.position.clone();
+
+
+        position.lerp(
+            predicted,
+            alignment *
+            .018
+        );
+
+    }
+
+
+    targetDebris.position.copy(
+        position
+    );
+
+
+    targetDebris.rotation.x +=
+        .025;
+
+
+    targetDebris.rotation.y +=
+        .035;
+
+
+    collisionMarker.position.copy(
+        position
+    );
+
+
+    collisionMarker.visible =
+        simulationState ===
+        "ERROR";
+
+
+    collisionMarker.rotation.z +=
+        .02;
+
+}
+
+
+/* =========================================================
+   DEBRIS UPDATE
+========================================================= */
+
+function updateDebris(){
+
+    if(!debrisField){
+
+        return;
+
+    }
+
+
+    const positions =
+        debrisField
+            .geometry
+            .attributes
+            .position
+            .array;
+
+
+    for(
+        let i = 0;
+        i < DEBRIS_COUNT;
+        i++
+    ){
+
+        const d =
+            debrisData[i];
+
+
+        d.angle +=
+            d.speed;
+
+
+        const p =
+            orbitPoint(
+                d.radius,
+                d.angle,
+                d.inclination
+            );
+
+
+        positions[i * 3] =
+            p.x;
+
+        positions[i * 3 + 1] =
+            p.y;
+
+        positions[i * 3 + 2] =
+            p.z;
+
+    }
+
+
+    debrisField
+        .geometry
+        .attributes
+        .position
+        .needsUpdate =
+        true;
+
+}
+
+
+/* =========================================================
+   TELEMETRY
+========================================================= */
+
+function updateTelemetry(
+    altitude,
+    velocity
+){
+
+    document
+        .getElementById(
+            "altitude"
+        )
+        .innerText =
+        altitude.toFixed(2) +
+        " km";
+
+
+    document
+        .getElementById(
+            "velocity"
+        )
+        .innerText =
+        velocity.toFixed(2) +
+        " km/s";
+
+}
+
+
+/* =========================================================
+   NORMAL UI
+========================================================= */
+
+function setNormalUI(){
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .innerText =
+        "NOMINAL";
+
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .className =
+        "status-value status-safe";
+
+
+    document
+        .getElementById(
+            "operation"
+        )
+        .innerText =
+        "LEO CRUISE";
+
+
+    document
+        .getElementById(
+            "auto"
+        )
+        .innerText =
+        "READY";
+
+
+    document
+        .getElementById(
+            "health"
+        )
+        .innerText =
+        "NOMINAL";
+
+
+    document
+        .getElementById(
+            "health"
+        )
+        .className =
+        "row-value green";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        )
+        .innerText =
+        "0.000001";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        )
+        .className =
+        "risk-number";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        )
+        .innerText =
+        "NOMINAL RISK";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        )
+        .className =
+        "risk-caption";
+
+
+    document
+        .getElementById(
+            "risk-bar"
+        )
+        .style.width =
+        "8%";
+
+
+    document
+        .getElementById(
+            "risk-bar"
+        )
+        .style.background =
+        "#22c55e";
+
+
+    document
+        .getElementById(
+            "threat-level"
+        )
+        .innerText =
+        "NOMINAL";
+
+
+    document
+        .getElementById(
+            "threat-level"
+        )
+        .className =
+        "row-value green";
+
+
+    document
+        .getElementById(
+            "ai-probability"
+        )
+        .innerText =
+        "0.000001";
+
+
+    document
+        .getElementById(
+            "ai-probability"
+        )
+        .className =
+        "ai-probability";
+
+
+    document
+        .getElementById(
+            "ai-risk"
+        )
+        .innerText =
+        "NOMINAL";
+
+
+    document
+        .getElementById(
+            "ai-risk"
+        )
+        .className =
+        "ai-risk";
+
+
+    document
+        .getElementById(
+            "prediction"
+        )
+        .innerText =
+        "SAFE PASS";
+
+
+    document
+        .getElementById(
+            "prediction"
+        )
+        .className =
+        "row-value green";
+
+
+    document
+        .getElementById(
+            "maneuver-state"
+        )
+        .innerText =
+        "STANDBY";
+
+
+    document
+        .getElementById(
+            "analysis"
+        )
+        .innerText =
+        "READY";
+
+
+    document
+        .getElementById(
+            "delta-v"
+        )
+        .innerText =
+        "0.00 m/s";
+
+
+    document
+        .getElementById(
+            "burn"
+        )
+        .innerText =
+        "0.00 s";
+
+
+    document
+        .getElementById(
+            "fuel-cost"
+        )
+        .innerText =
+        "0.00 %";
+
+
+    document
+        .getElementById(
+            "model-action"
+        )
+        .innerText =
+        "MONITOR";
+
+
+    document
+        .getElementById(
+            "alert-thrust"
+        )
+        .className =
+        "alert-line";
+
+
+    document
+        .getElementById(
+            "alert-collision"
+        )
+        .className =
+        "alert-line";
+
+
+    document
+        .getElementById(
+            "alert-debris"
+        )
+        .className =
+        "alert-line";
+
+
+    document
+        .getElementById(
+            "alert-ai"
+        ).className =
+        "alert-line";
+
+
+    document
+        .getElementById(
+            "execute-button"
+        )
+        .disabled =
+        false;
+
+}
+
+
+/* =========================================================
+   CRITICAL UI
+========================================================= */
+
+function setCriticalWarningUI(){
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .innerText =
+        "CRITICAL";
+
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .className =
+        "status-value status-critical";
+
+
+    document
+        .getElementById(
+            "operation"
+        )
+        .innerText =
+        "THRUST ERROR";
+
+
+    document
+        .getElementById(
+            "operation"
+        )
+        .className =
+        "status-value status-critical";
+
+
+    document
+        .getElementById(
+            "auto"
+        )
+        .innerText =
+        "AVAILABLE";
+
+
+    document
+        .getElementById(
+            "auto"
+        )
+        .className =
+        "status-value status-critical";
+
+
+    document
+        .getElementById(
+            "health"
+        )
+        .innerText =
+        "DEGRADED";
+
+
+    document
+        .getElementById(
+            "health"
+        )
+        .className =
+        "row-value red";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        )
+        .innerText =
+        "0.82";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        )
+        .className =
+        "risk-number critical";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        )
+        .innerText =
+        "CRITICAL COLLISION RISK";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        )
+        .className =
+        "risk-caption danger";
+
+
+    document
+        .getElementById(
+            "risk-bar"
+        )
+        .style.width =
+        "82%";
+
+
+    document
+        .getElementById(
+            "risk-bar"
+        )
+        .style.background =
+        "#ef4444";
+
+
+    document
+        .getElementById(
+            "threat-level"
+        )
+        .innerText =
+        "CRITICAL";
+
+
+    document
+        .getElementById(
+            "threat-level"
+        )
+        .className =
+        "row-value red";
+
+
+    document
+        .getElementById(
+            "ai-probability"
+        )
+        .innerText =
+        "0.82";
+
+
+    document
+        .getElementById(
+            "ai-probability"
+        )
+        .className =
+        "ai-probability danger";
+
+
+    document
+        .getElementById(
+            "ai-risk"
+        )
+        .innerText =
+        "HIGH RISK";
+
+
+    document
+        .getElementById(
+            "ai-risk"
+        )
+        .className =
+        "ai-risk danger";
+
+
+    document
+        .getElementById(
+            "confidence"
+        )
+        .innerText =
+        "96.4 %";
+
+
+    document
+        .getElementById(
+            "prediction"
+        )
+        .innerText =
+        "COLLISION";
+
+
+    document
+        .getElementById(
+            "prediction"
+        )
+        .className =
+        "row-value red";
+
+
+    document
+        .getElementById(
+            "maneuver-state"
+        )
+        .innerText =
+        "ANALYSIS";
+
+
+    document
+        .getElementById(
+            "maneuver-state"
+        ).className =
+        "red";
+
+
+    document
+        .getElementById(
+            "analysis"
+        )
+        .innerText =
+        "COMPLETE";
+
+
+    document
+        .getElementById(
+            "delta-v"
+        )
+        .innerText =
+        "28.64 m/s";
+
+
+    document
+        .getElementById(
+            "burn"
+        )
+        .innerText =
+        "12.42 s";
+
+
+    document
+        .getElementById(
+            "fuel-cost"
+        )
+        .innerText =
+        "3.21 %";
+
+
+    document
+        .getElementById(
+            "model-action"
+        )
+        .innerText =
+        "EXECUTE CORRECTION";
+
+
+    document
+        .getElementById(
+            "alert-thrust"
+        )
+        .className =
+        "alert-line active";
+
+
+    document
+        .getElementById(
+            "alert-thrust"
+        )
+        .innerHTML =
+        '<span class="alert-dot"></span>' +
+        'THRUST ERROR DETECTED';
+
+
+    document
+        .getElementById(
+            "alert-collision"
+        )
+        .className =
+        "alert-line active";
+
+
+    document
+        .getElementById(
+            "alert-collision"
+        )
+        .innerHTML =
+        '<span class="alert-dot"></span>' +
+        'COLLISION RISK CRITICAL';
+
+
+    document
+        .getElementById(
+            "alert-debris"
+        )
+        .className =
+        "alert-line active";
+
+
+    document
+        .getElementById(
+            "alert-debris"
+        )
+        .innerHTML =
+        '<span class="alert-dot"></span>' +
+        'DEBRIS FIELD DENSITY HIGH';
+
+
+    document
+        .getElementById(
+            "alert-ai"
+        )
+        .className =
+        "alert-line active";
+
+
+    document
+        .getElementById(
+            "alert-ai"
+        )
+        .innerHTML =
+        '<span class="alert-dot"></span>' +
+        'AI CORRECTION AVAILABLE';
+
+}
+
+
+/* =========================================================
+   AI AVOIDANCE UI
+========================================================= */
+
+function setAvoidanceUI(){
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .innerText =
+        "MITIGATION ACTIVE";
+
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .className =
+        "status-value status-safe";
+
+
+    document
+        .getElementById(
+            "operation"
+        )
+        .innerText =
+        "AI CORRECTIVE BURN";
+
+
+    document
+        .getElementById(
+            "operation"
+        )
+        .className =
+        "status-value blue";
+
+
+    document
+        .getElementById(
+            "auto"
+        )
+        .innerText =
+        "EXECUTING";
+
+
+    document
+        .getElementById(
+            "auto"
+        )
+        .className =
+        "status-value status-safe";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        )
+        .innerText =
+        "0.000041";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        ).className =
+        "risk-number";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        )
+        .innerText =
+        "COLLISION AVOIDED";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        ).className =
+        "risk-caption";
+
+
+    document
+        .getElementById(
+            "risk-bar"
+        )
+        .style.width =
+        "5%";
+
+
+    document
+        .getElementById(
+            "risk-bar"
+        ).style.background =
+        "#22c55e";
+
+
+    document
+        .getElementById(
+            "threat-level"
+        )
+        .innerText =
+        "MITIGATED";
+
+
+    document
+        .getElementById(
+            "threat-level"
+        ).className =
+        "row-value green";
+
+
+    document
+        .getElementById(
+            "ai-probability"
+        )
+        .innerText =
+        "0.000041";
+
+
+    document
+        .getElementById(
+            "ai-probability"
+        ).className =
+        "ai-probability";
+
+
+    document
+        .getElementById(
+            "ai-risk"
+        ).innerText =
+        "RISK CLEARED";
+
+
+    document
+        .getElementById(
+            "ai-risk"
+        ).className =
+        "ai-risk";
+
+
+    document
+        .getElementById(
+            "prediction"
+        ).innerText =
+        "SAFE ORBIT";
+
+
+    document
+        .getElementById(
+            "prediction"
+        ).className =
+        "row-value green";
+
+
+    document
+        .getElementById(
+            "maneuver-state"
+        ).innerText =
+        "EXECUTING";
+
+
+    document
+        .getElementById(
+            "maneuver-state"
+        ).className =
+        "green";
+
+
+    document
+        .getElementById(
+            "analysis"
+        ).innerText =
+        "BURN EXECUTING";
+
+
+    document
+        .getElementById(
+            "model-action"
+        ).innerText =
+        "SAFE ORBIT";
+
+
+    document
+        .getElementById(
+            "execute-button"
+        ).disabled =
+        true;
+
+
+    document
+        .getElementById(
+            "alert-collision"
+        ).className =
+        "alert-line";
+
+
+    document
+        .getElementById(
+            "alert-collision"
+        ).innerHTML =
+        '<span class="alert-dot"></span>' +
+        'COLLISION RISK MITIGATED';
+
+
+    document
+        .getElementById(
+            "alert-ai"
+        ).className =
+        "alert-line";
+
+
+    document
+        .getElementById(
+            "alert-ai"
+        ).innerHTML =
+        '<span class="alert-dot"></span>' +
+        'AI CORRECTION EXECUTED';
+
+}
+
+
+/* =========================================================
+   IMPACT UI
+========================================================= */
+
+function setCriticalUI(){
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .innerText =
+        "IMPACT";
+
+
+    document
+        .getElementById(
+            "mission-status"
+        )
+        .className =
+        "status-value status-critical";
+
+
+    document
+        .getElementById(
+            "operation"
+        )
+        .innerText =
+        "HYPERVELOCITY IMPACT";
+
+
+    document
+        .getElementById(
+            "operation"
+        )
+        .className =
+        "status-value status-critical";
+
+
+    document
+        .getElementById(
+            "health"
+        )
+        .innerText =
+        "SPACECRAFT LOST";
+
+
+    document
+        .getElementById(
+            "health"
+        )
+        .className =
+        "row-value red";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        )
+        .innerText =
+        "1.00";
+
+
+    document
+        .getElementById(
+            "risk-number"
+        )
+        .className =
+        "risk-number critical";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        )
+        .innerText =
+        "COLLISION CONFIRMED";
+
+
+    document
+        .getElementById(
+            "risk-caption"
+        )
+        .className =
+        "risk-caption danger";
+
+
+    document
+        .getElementById(
+            "prediction"
+        )
+        .innerText =
+        "IMPACT CONFIRMED";
+
+
+    document
+        .getElementById(
+            "prediction"
+        ).className =
+        "row-value red";
+
+
+    document
+        .getElementById(
+            "maneuver-state"
+        )
+        .innerText =
+        "FAILED";
+
+
+    document
+        .getElementById(
+            "maneuver-state"
+        ).className =
+        "red";
+
+
+    document
+        .getElementById(
+            "analysis"
+        )
+        .innerText =
+        "COLLISION";
+
+
+    document
+        .getElementById(
+            "model-action"
+        )
+        .innerText =
+        "POST-IMPACT";
+
+
+    document
+        .getElementById(
+            "auto"
+        )
+        .innerText =
+        "OFFLINE";
+
+
+    setTimelineActive(
+        "tl-impact"
+    );
+
+}
+
+
+/* =========================================================
+   TIMELINE HELPER
+========================================================= */
+
+function setTimelineActive(
+    id
+){
+
+    document
+        .querySelectorAll(
+            ".timeline-item"
+        )
+        .forEach(
+            item => {
+
+                item.classList.remove(
+                    "active",
+                    "warning",
+                    "danger",
+                    "success"
+                );
+
+            }
+        );
+
+
+    const item =
+        document.getElementById(
+            id
+        );
+
+
+    if(!item){
+
+        return;
+
+    }
+
+
+    if(
+        id === "tl-error" ||
+        id === "tl-warning"
+    ){
+
+        item.classList.add(
+            "danger"
+        );
+
+    }
+    else if(
+        id === "tl-correction"
+    ){
+
+        item.classList.add(
+            "success"
+        );
+
+    }
+    else if(
+        id === "tl-impact"
+    ){
+
+        item.classList.add(
+            "danger"
+        );
+
+    }
+    else{
+
+        item.classList.add(
+            "active"
+        );
+
+    }
+
+}
+
+
+/* =========================================================
+   UPDATE CLOCK
+========================================================= */
+
+function updateClock(){
+
+    const seconds =
+        Math.floor(
+            simulationTime
+        );
+
+
+    const h =
+        String(
+            Math.floor(
+                seconds / 3600
+            )
+        ).padStart(
+            2,
+            "0"
+        );
+
+
+    const m =
+        String(
+            Math.floor(
+                (seconds % 3600) /
+                60
+            )
+        ).padStart(
+            2,
+            "0"
+        );
+
+
+    const s =
+        String(
+            seconds % 60
+        ).padStart(
+            2,
+            "0"
+        );
+
+
+    document
+        .getElementById(
+            "utc-time"
+        )
+        .innerText =
+        h + ":" +
+        m + ":" +
+        s;
+
+}
+
+
+/* =========================================================
+   MAIN ANIMATION
+========================================================= */
+
+function animate(){
+
+    requestAnimationFrame(
+        animate
+    );
+
+
+    const delta =
+        clock.getDelta();
+
+
+    simulationTime +=
+        delta * 10;
+
+
+    updateClock();
+
+
+    /* EARTH */
+
+    if(earth){
+
+        earth.rotation.y +=
+            .0008;
+
+    }
+
+
+    if(clouds){
+
+        clouds.rotation.y +=
+            .001;
+
+    }
+
+
+    /* STARS */
+
+    if(stars){
+
+        stars.rotation.y +=
+            .00002;
+
+    }
+
+
+    /* DEBRIS */
+
+    updateDebris();
+
+
+    /* TARGET */
+
+    updateTargetDebris();
+
+
+    /* STATE */
+
+    if(
+        simulationState ===
+        "LAUNCHING"
+    ){
+
+        updateLaunch();
+
+    }
+
+
+    else if(
+        simulationState ===
+        "CRUISING"
+    ){
+
+        updateCruise();
+
+    }
+
+
+    else if(
+        simulationState ===
+        "ERROR"
+    ){
+
+        updateErrorTrajectory();
+
+    }
+
+
+    else if(
+        simulationState ===
+        "AVOIDING"
+    ){
+
+        updateAvoidance();
+
+    }
+
+
+    else if(
+        simulationState ===
+        "IMPACT"
+    ){
+
+        updateExplosion();
+
+    }
+
+
+    /* EXPLOSION */
+
+    if(
+        explosionGroup &&
+        explosionGroup.visible
+    ){
+
+        updateExplosion();
+
+    }
+
+
+    controls.update();
+
+
+    renderer.render(
+        scene,
+        camera
+    );
+
+}
+
+
+/* =========================================================
+   RESIZE
+========================================================= */
+
+function onResize(){
+
+    camera.aspect =
+        window.innerWidth /
+        window.innerHeight;
+
+
+    camera.updateProjectionMatrix();
+
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+
+}
+
+
+/* =========================================================
+   START
+========================================================= */
+
+window.onload =
+    init;
+
+</script>
+
+</body>
+</html>
