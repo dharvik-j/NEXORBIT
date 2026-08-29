@@ -454,3 +454,116 @@ class TestExportedBundle:
         prov = manifest["phaseProvenance"]
         assert set(prov.values()) >= {"Phase 1", "Phase 3", "Phase 4",
                                       "Phase 5", "Phase 7"}
+
+
+# --------------------------------------- final integration: ADR and the ladder
+@pytest.mark.skipif(not (WEB_DATA / "manifest.json").exists(),
+                    reason="scenario bundle not built")
+class TestFinalIntegration:
+    """The two Phase 5/2 capabilities that existed but were never connected.
+
+    `adr` was imported by the scenario builder and never called; the model
+    ladder lived only in a Phase 2 experiment script. Both now ship in the
+    artefact, so both get assertions that would fail if they silently stopped
+    running.
+    """
+
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def manifest():
+        return json.loads((WEB_DATA / "manifest.json").read_text(encoding="utf-8"))
+
+    # ---- ADR -------------------------------------------------------------
+    def test_adr_ranks_real_debris_with_a_transfer_cost(self, manifest):
+        adr = manifest["adr"]
+        assert adr["targets"], "ADR produced no targets"
+        assert adr["candidatesConsidered"] > len(adr["targets"])
+        for t in adr["targets"]:
+            assert t["apogeeAltKm"] >= t["perigeeAltKm"]
+            assert t["targetPerigeeKm"] < t["perigeeAltKm"] or t["deltaVMs"] == 0
+            assert t["deltaVMs"] >= 0
+            assert t["lifetimeYears"] > 0
+
+    def test_adr_ranking_is_ordered_and_its_weights_sum_to_one(self, manifest):
+        adr = manifest["adr"]
+        scores = [t["score"] for t in adr["targets"]]
+        assert scores == sorted(scores, reverse=True)
+        assert sum(adr["weights"].values()) == pytest.approx(1.0, abs=1e-9)
+
+    def test_every_adr_score_is_reproducible_from_its_own_components(self, manifest):
+        """The score must be the weighted sum it claims to be.
+
+        A composite nobody can recompute is a number the UI displays and the
+        reader cannot check, which is the failure mode this project exists to
+        avoid.
+        """
+        w = manifest["adr"]["weights"]
+        for t in manifest["adr"]["targets"]:
+            recomputed = sum(w[k] * v for k, v in t["components"].items())
+            assert recomputed == pytest.approx(t["score"], abs=5e-4)
+
+    def test_adr_exposure_is_labelled_as_a_broad_phase_count(self, manifest):
+        """It is a necessary condition for an encounter, not a conjunction."""
+        adr = manifest["adr"]
+        assert "NOT a confirmed" in adr["exposureBasis"]
+        s = adr["screening"]
+        # The filters must actually reduce: shell, then orbit path.
+        assert s["afterOrbitPathFilter"] <= s["afterShellFilter"]
+        assert s["afterShellFilter"] <= s["possiblePairs"]
+
+    def test_adr_does_not_claim_to_be_a_mission_design(self, manifest):
+        d = manifest["adr"]["disclaimer"].lower()
+        assert "not a mission design" in d
+        assert "rendezvous" in d and "capture" in d
+
+    # ---- the model ladder ------------------------------------------------
+    def test_the_learned_model_is_compared_against_a_physics_only_baseline(self, manifest):
+        i = manifest["intelligence"]
+        names = [m["name"] for m in i["ladder"]]
+        assert len(i["ladder"]) >= 3
+        assert any(m["isPhysicsOnly"] for m in i["ladder"]), names
+
+    def test_the_learned_model_actually_beats_the_physics_baseline(self, manifest):
+        """Phase 2's rule, checked against the shipped artefact.
+
+        If this ever fails the honest response is to drop the model, not to
+        weaken the test.
+        """
+        i = manifest["intelligence"]
+        phys = next(m for m in i["ladder"] if m["isPhysicsOnly"])
+        learned = i["ladder"][-1]
+        assert learned["maeLogDex"] < phys["maeLogDex"]
+        assert i["beatsPhysicsBaseline"] is True
+
+    def test_the_reported_improvement_matches_the_ladder_it_came_from(self, manifest):
+        i = manifest["intelligence"]
+        phys = next(m for m in i["ladder"] if m["isPhysicsOnly"])
+        learned = i["ladder"][-1]
+        expected = 100.0 * (phys["maeLogDex"] - learned["maeLogDex"]) / phys["maeLogDex"]
+        assert i["improvementOverPhysicsPct"] == pytest.approx(expected, abs=0.05)
+
+    def test_the_physics_baseline_fitted_a_plausible_growth_exponent(self, manifest):
+        """Along-track error grows with propagation time, so the slope is positive."""
+        phys = next(m for m in manifest["intelligence"]["ladder"]
+                    if m["isPhysicsOnly"])
+        assert "fittedExponent" in phys
+        assert 0.0 < phys["fittedExponent"] < 3.0
+
+    def test_coverage_is_reported_on_the_held_out_test_fold(self, manifest):
+        cov = manifest["intelligence"]["testCoverage"]
+        assert cov["n"] > 0
+        assert cov["gap"] == pytest.approx(cov["empirical"] - cov["nominal"], abs=1e-6)
+        # Not asserting the verdict is "calibrated": that is a measurement, and
+        # pinning it would turn a result into a requirement. Only that the
+        # number is real and the gap is not absurd.
+        assert abs(cov["gap"]) < 0.25
+
+    # ---- per-object engine state ----------------------------------------
+    def test_objects_carry_engine_computed_altitude_and_speed(self):
+        objs = json.loads((WEB_DATA / "objects.json").read_text(encoding="utf-8"))
+        withstate = [o for o in objs if o.get("speedKmS") is not None]
+        assert len(withstate) > 0.9 * len(objs)
+        for o in withstate:
+            # Orbital speed at LEO through GEO, plus slack for eccentric orbits.
+            assert 0.5 < o["speedKmS"] < 12.0
+            assert o["altitudeKm"] > -50.0
