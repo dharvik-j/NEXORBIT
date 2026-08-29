@@ -96,7 +96,8 @@ class RankedOption:
 
 def reject_reason(ev: ManeuverEvaluation, *,
                   min_acceptable_miss_km: float,
-                  require_improvement: bool) -> Optional[str]:
+                  require_improvement: bool,
+                  target_miss_km: Optional[float] = None) -> Optional[str]:
     """Hard constraints. These are rejections, not score penalties.
 
     A manoeuvre that creates a worse hazard than it resolves is not a
@@ -115,6 +116,13 @@ def reject_reason(ev: ManeuverEvaluation, *,
                     f"the {min_acceptable_miss_km:.1f} km floor")
         if require_improvement and ev.post_miss_km <= ev.baseline_miss_km:
             return "does not increase the miss distance"
+        if target_miss_km is not None and ev.post_miss_km < target_miss_km:
+            # Mitigation means REACHING a safe separation, not improving by a
+            # millimetre. Without this, the cheapest possible burn wins on cost
+            # while achieving nothing operationally useful - which is exactly
+            # what the first flagship build produced (4.830 -> 4.831 km).
+            return (f"reaches only {ev.post_miss_km:.3f} km, below the "
+                    f"{target_miss_km:.1f} km mitigation target")
     return None
 
 
@@ -122,7 +130,8 @@ def rank(evaluations: Sequence[ManeuverEvaluation], *,
          weights: Optional[dict[str, float]] = None,
          safe_distance_km: float = 25.0,
          min_acceptable_miss_km: float = 1.0,
-         require_improvement: bool = True) -> list[RankedOption]:
+         require_improvement: bool = True,
+         target_miss_km: Optional[float] = None) -> list[RankedOption]:
     """Score, constrain, and order candidates. Viable options come first."""
     w = dict(DEFAULT_WEIGHTS)
     if weights:
@@ -135,7 +144,8 @@ def rank(evaluations: Sequence[ManeuverEvaluation], *,
     objs = [objectives_for(e, safe_distance_km=safe_distance_km)
             for e in evaluations]
     reasons = [reject_reason(e, min_acceptable_miss_km=min_acceptable_miss_km,
-                             require_improvement=require_improvement)
+                             require_improvement=require_improvement,
+                             target_miss_km=target_miss_km)
                for e in evaluations]
 
     viable_idx = [i for i, r in enumerate(reasons) if r is None]
