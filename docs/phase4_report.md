@@ -163,8 +163,9 @@ Measured on one laptop, 1-hour window, 10 s coarse step, 5 km threshold:
 **Scaling exponent 1.60** (quadratic would be 2.0). **Peak 146 MB at 10,000
 objects** — a 16–32 GB laptop is nowhere near memory-bound.
 
-**TCA refinement dominates** (85% of runtime at 10,000 objects). Propagation is
-6%. That is the first genuine acceleration target, and it is currently a Python
+**TCA refinement dominates** (85.2% of runtime at 10,000 objects). The spatial
+index is 13.8%; propagation is **0.9%**. Refinement is the first genuine
+acceleration target, and it is currently a Python
 loop over pairs — vectorising it is free before any language change is considered.
 
 ## 7. ML integration
@@ -297,6 +298,6 @@ available here.
 7. **Secondary-risk screening** — Phase 5 must re-screen post-manoeuvre states;
    the pipeline supports it but nothing calls it yet.
 
-**C++ still not justified.** Propagation is 6% of runtime at ~4M states/s
+**C++ still not justified.** Propagation is 0.9% of runtime at ~4M states/s
 vectorised. The bottleneck is an unvectorised Python loop — an algorithmic fix,
 exactly as Phases 1–3 concluded.
