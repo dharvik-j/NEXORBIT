@@ -1,0 +1,473 @@
+"""PHASE 6 — build the flagship scenario bundle for the 3D command center.
+
+Everything here comes from the Phase 1-5 engine. The demo satellite is SIMULATED
+and labelled so; the threat object is a REAL catalogued object with its real
+elements and provenance.
+
+Run:  python build_scenario.py
+"""
+from __future__ import annotations
+
+import json
+import math
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+from sgp4.api import Satrec
+
+from noack.data import catalog as C
+from noack.data.providers import GP_GROUPS, CelesTrakProvider, SatcatProvider
+from noack.export import scenario as EX
+from noack.mitigation import adr as ADR
+from noack.mitigation import evaluate as EV
+from noack.mitigation import optimize as OPT
+from noack.mitigation.dynamics import (Deviation, apply_deviation,
+                                       mean_motion_rad_s)
+from noack.mitigation.maneuver import Maneuver, ManeuverType, candidate_grid
+from noack.mitigation.scenarios import make_object, mean_motion_for_altitude
+from noack.orbital import regimes as rg
+from noack.orbital.timescales import julian_date
+from noack.simulation.scenarios import FragmentationModel, generate_fragments
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "web" / "public" / "data"
+
+# Fixed epoch so the whole scenario is reproducible.
+T0 = datetime(2026, 8, 29, 0, 0, 0, tzinfo=timezone.utc)
+DURATION_S = 3 * 3600.0
+STEP_S = 30.0
+BACKGROUND_OBJECTS = 2000
+DEMO_NORAD = 99001
+SEED = 20260829
+
+SEP = "=" * 74
+
+
+def log(m: str) -> None:
+    print(m, flush=True)
+
+
+# --------------------------------------------------------------- catalogue
+def load_catalogue() -> list[C.SpaceObject]:
+    prov = CelesTrakProvider(offline=False)
+    fetched = prov.fetch_many(GP_GROUPS)
+    try:
+        satcat = C.build_satcat_index(SatcatProvider().fetch().records)
+    except Exception:                                        # noqa: BLE001
+        satcat = {}
+    rep = C.CatalogReport()
+    objs: list[C.SpaceObject] = []
+    for g, res in fetched.items():
+        p = C.Provenance(res.source, res.source_url, res.fetched_utc,
+                         datetime.now(timezone.utc), res.data_format,
+                         res.from_cache, (f"group={g}",))
+        objs += C.from_omm(res.records, p, satcat, rep, T0)
+    objs = C.deduplicate(objs, rep)
+    log(f"  catalogue: {len(objs):,} distinct objects")
+    return objs
+
+
+def shape_of(obj: C.SpaceObject) -> rg.OrbitShape:
+    s = Satrec.twoline2rv(obj.line1, obj.line2)
+    return rg.shape_from_mean_motion(s.no_kozai * 1440.0 / (2 * np.pi),
+                                     s.ecco, float(np.degrees(s.inclo)))
+
+
+def min_range_km(sat_a: Satrec, sat_b: Satrec, step_s: float = 30.0
+                 ) -> tuple[float, float]:
+    """Minimum sampled separation and its time offset over the window."""
+    n = int(DURATION_S / step_s) + 1
+    best, best_t = float("inf"), 0.0
+    for k in range(n):
+        t = k * step_s
+        jd, fr = julian_date(T0 + timedelta(seconds=t))
+        ea, ra, _ = sat_a.sgp4(jd, fr)
+        eb, rb, _ = sat_b.sgp4(jd, fr)
+        if ea != 0 or eb != 0:
+            continue
+        d = float(np.linalg.norm(np.asarray(ra) - np.asarray(rb)))
+        if d < best:
+            best, best_t = d, t
+    return best, best_t
+
+
+def build_demo_satellite(threat: C.SpaceObject) -> tuple[tuple[str, str], float]:
+    """A simulated LEO satellite placed on a real intercept with `threat`.
+
+    ANALYTIC CONSTRUCTION, not a grid search. A 2D scan over node and phase
+    bottomed out at 24.9 km because reaching a sub-km encounter needs angular
+    precision finer than any affordable grid.
+
+    Instead: pick an encounter time, ask the canonical engine where the threat
+    actually is then, and solve for an orbit that passes through that point.
+
+      For a circular orbit the plane normal is
+          h = [sin i sin O, -sin i cos O, cos i]
+      and the plane contains the target point u only if h . u = 0, giving
+          sin(O) ux - cos(O) uy = -cot(i) uz
+      which is A sin O + B cos O = C - solvable in closed form when |C| <= R.
+
+      The argument of latitude then places the satellite at the point, and the
+      mean anomaly is wound back to the scenario epoch by the mean motion.
+
+    A crossing inclination is chosen deliberately: a co-orbital pair drifts past
+    at a few m/s, which is not the encounter avoidance planning is about.
+    Kepler gives the seed; SGP4 adds J2 precession, so a small local refinement
+    follows.
+    """
+    ts = shape_of(threat)
+    alt = 0.5 * (ts.perigee_alt_km + ts.apogee_alt_km)
+    sat_t = Satrec.twoline2rv(threat.line1, threat.line2)
+
+    t_enc = 1.6 * 3600.0
+    jd, fr = julian_date(T0 + timedelta(seconds=t_enc))
+    err, r_t, _v_t = sat_t.sgp4(jd, fr)
+    if err != 0:
+        raise RuntimeError("threat propagation failed at the encounter epoch")
+    r_t = np.asarray(r_t, dtype=np.float64)
+    u = r_t / np.linalg.norm(r_t)
+    radius = float(np.linalg.norm(r_t))
+    alt = radius - EX.R_EARTH_KM
+
+    n_rev_day = mean_motion_for_altitude(alt)
+    n_rad_s = n_rev_day * 2.0 * math.pi / 86400.0
+
+    # Choose the largest inclination offset that still admits a solution.
+    seed = None
+    for delta in (25.0, 20.0, 30.0, 15.0, 35.0, 10.0):
+        for sign in (-1.0, 1.0):
+            inc = ts.inclination_deg + sign * delta
+            if not (5.0 < inc < 175.0):
+                continue
+            ci = math.cos(math.radians(inc)) / max(
+                math.sin(math.radians(inc)), 1e-9)
+            A, B, Cc = u[0], -u[1], -ci * u[2]
+            R = math.hypot(A, B)
+            if R < 1e-9 or abs(Cc) > R:
+                continue
+            phi = math.atan2(B, A)
+            for branch in (0.0, math.pi):
+                raan = math.asin(max(-1.0, min(1.0, Cc / R))) - phi + branch
+                node = np.array([math.cos(raan), math.sin(raan), 0.0])
+                h = np.array([math.sin(math.radians(inc)) * math.sin(raan),
+                              -math.sin(math.radians(inc)) * math.cos(raan),
+                              math.cos(math.radians(inc))])
+                if abs(float(np.dot(h, u))) > 1e-6:
+                    continue                      # wrong branch
+                arg_lat = math.atan2(float(np.dot(u, np.cross(h, node))),
+                                     float(np.dot(u, node)))
+                ma0 = math.degrees(arg_lat - n_rad_s * t_enc) % 360.0
+                seed = (inc, math.degrees(raan) % 360.0, ma0)
+                break
+            if seed:
+                break
+        if seed:
+            break
+    if seed is None:
+        raise RuntimeError("no orbital plane through the encounter point")
+
+    inc, raan, ma = seed
+
+    def probe(rn: float, m: float, step_s: float):
+        tle = make_object(DEMO_NORAD, alt, inc, rn, m,
+                          name="NOACK-DEMO-1", epoch=T0)
+        return (*min_range_km(Satrec.twoline2rv(*tle), sat_t, step_s), rn, m)
+
+    d, t, _, _ = probe(raan, ma, 20.0)
+    log(f"    analytic seed: inc {inc:.2f} raan {raan:.2f} ma {ma:.2f} "
+        f"-> {d:.3f} km at T+{t/3600:.2f} h")
+
+    best = (d, t, raan, ma)
+    for span, rstep, mstep, sample in ((2.0, 0.2, 0.2, 10.0),
+                                       (0.3, 0.03, 0.03, 4.0),
+                                       (0.05, 0.005, 0.005, 2.0)):
+        for rn in np.arange(best[2] - span, best[2] + span, rstep):
+            for m in np.arange(best[3] - span, best[3] + span, mstep):
+                dd, tt, _, _ = probe(float(rn), float(m), sample)
+                if dd < best[0]:
+                    best = (dd, tt, float(rn), float(m))
+        log(f"    refine +/-{span:<5g}: {best[0]:.4f} km")
+
+    tle = make_object(DEMO_NORAD, alt, inc, best[2], best[3],
+                      name="NOACK-DEMO-1", epoch=T0)
+    log(f"  demo satellite: {alt:.0f} km, inc {inc:.1f} deg "
+        f"-> closest approach {best[0]:.4f} km at T+{best[1]/3600:.2f} h")
+    return tle, best[1]
+
+
+def main() -> None:
+    log(SEP); log("PHASE 6 — FLAGSHIP SCENARIO BUILD"); log(SEP)
+    t_start = time.perf_counter()
+
+    catalogue = load_catalogue()
+    now = datetime.now(timezone.utc)
+
+    # ------------------------------------------------- pick a real threat
+    leo_debris = []
+    for o in catalogue:
+        try:
+            sh = shape_of(o)
+        except Exception:                                    # noqa: BLE001
+            continue
+        if (rg.classify(sh) is rg.Regime.LEO
+                and 450.0 < sh.perigee_alt_km < 900.0
+                and sh.eccentricity < 0.01
+                and o.freshness(now).value == "FRESH"):
+            leo_debris.append((o, sh))
+    debris_first = sorted(leo_debris,
+                          key=lambda t: (t[0].object_type.value != "DEBRIS",
+                                         t[0].norad_id))
+    threat_obj, threat_shape = debris_first[0]
+    log(f"  threat object (REAL): {threat_obj.norad_id} "
+        f"{threat_obj.name} [{threat_obj.object_type.value}] "
+        f"{threat_shape.perigee_alt_km:.0f} km inc "
+        f"{threat_shape.inclination_deg:.1f}")
+
+    cache_p = OUT / "_demo_cache.json"
+    cached = None
+    if cache_p.exists():
+        try:
+            c = json.loads(cache_p.read_text(encoding="utf-8"))
+            if c.get("threatId") == threat_obj.norad_id:
+                cached = c
+        except Exception:                                    # noqa: BLE001
+            cached = None
+    if cached:
+        demo_tle = (cached["line1"], cached["line2"])
+        tca_hint = cached["tcaS"]
+        log(f"  demo satellite: reusing cached phasing solve "
+            f"({cached['missKm']:.4f} km at T+{tca_hint/3600:.2f} h)")
+    else:
+        demo_tle, tca_hint = build_demo_satellite(threat_obj)
+    demo_sat = Satrec.twoline2rv(*demo_tle)
+    threat_sat = Satrec.twoline2rv(threat_obj.line1, threat_obj.line2)
+    if not cached:
+        OUT.mkdir(parents=True, exist_ok=True)
+        d_chk, _t = min_range_km(demo_sat, threat_sat, 5.0)
+        cache_p.write_text(json.dumps({
+            "threatId": threat_obj.norad_id, "line1": demo_tle[0],
+            "line2": demo_tle[1], "tcaS": tca_hint, "missKm": d_chk}),
+            encoding="utf-8")
+
+    # --------------------------------------------------- background tracks
+    rng = np.random.default_rng(SEED)
+    others = [o for o in catalogue if o.norad_id != threat_obj.norad_id]
+    idx = rng.choice(len(others), min(BACKGROUND_OBJECTS, len(others)),
+                     replace=False)
+    selected = [others[int(i)] for i in idx] + [threat_obj]
+
+    satrecs, records = [], []
+    for o in selected:
+        try:
+            sh = shape_of(o)
+            satrecs.append(Satrec.twoline2rv(o.line1, o.line2))
+        except Exception:                                    # noqa: BLE001
+            continue
+        records.append(EX.object_record(o, sh, now, simulated=False))
+
+    # demo satellite joins the same track set, flagged simulated
+    demo_shape = rg.shape_from_mean_motion(
+        demo_sat.no_kozai * 1440.0 / (2 * np.pi), demo_sat.ecco,
+        float(np.degrees(demo_sat.inclo)))
+    demo_obj = C.SpaceObject(
+        norad_id=DEMO_NORAD, name="NOACK-DEMO-1", intl_designator="2026-901A",
+        object_type=C.ObjectType.PAYLOAD, ops_status=C.OpsStatus.OPERATIONAL,
+        epoch=T0, line1=demo_tle[0], line2=demo_tle[1],
+        provenance=C.Provenance("noack-simulation", "internal", T0, now,
+                                "synthetic", False,
+                                ("simulated demonstration satellite",)))
+    satrecs.append(demo_sat)
+    records.append(EX.object_record(demo_obj, demo_shape, now, simulated=True))
+
+    log(f"  sampling {len(satrecs):,} objects x "
+        f"{int(DURATION_S/STEP_S)+1} epochs @ {STEP_S:.0f}s")
+    t0 = time.perf_counter()
+    tracks = EX.sample_states(satrecs, T0, DURATION_S, STEP_S)
+    log(f"    {time.perf_counter()-t0:.1f}s, "
+        f"{int(tracks.valid.sum()):,} valid states")
+
+    # ------------------------------------------- conjunction + mitigation
+    ev = EV.ManeuverEvaluator(epoch=T0, window_s=DURATION_S, coarse_step_s=10.0,
+                              primary_threshold_km=50.0,
+                              secondary_threshold_km=5.0)
+    base = ev.baseline(demo_sat, threat_sat)
+    log(f"  baseline conjunction: miss {base[0]:.3f} km at "
+        f"T+{base[1]/3600:.2f} h, v_rel {base[2]:.3f} km/s")
+
+    t_burn = max(base[1] - 2 * 3600.0, 300.0)
+    # Phase 5 measured that along-track displacement does not map one-to-one
+    # onto miss distance at a crossing, so a 1 m/s ceiling cannot reach a useful
+    # separation with ~1.5 h of warning. The grid spans what such a manoeuvre
+    # actually costs.
+    dv_grid = (0.005, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
+    evals = [ev.evaluate(m, demo_sat, threat_sat, baseline=base)
+             for m in candidate_grid(t_burn, delta_v_m_s=dv_grid)]
+    # Mitigation must REACH a safe separation, not merely improve on it.
+    target_km = max(3.0 * base[0], 15.0)
+    ranked = OPT.rank(evals, target_miss_km=target_km)
+    log(f"  mitigation target: {target_km:.1f} km "
+        f"(3x baseline miss of {base[0]:.3f} km)")
+    viable = [r for r in ranked if r.viable
+              and not r.evaluation.maneuver.is_null]
+    chosen = viable[0] if viable else None
+    log(f"  mitigation: {len(ranked)} candidates, "
+        f"{sum(1 for r in ranked if r.viable)} viable")
+    if chosen:
+        log(f"    selected: {chosen.evaluation.summary()}")
+
+    # ---------------------------------------------------- trajectories
+    n_traj = int(DURATION_S / STEP_S) + 1
+    pos_nom, vel_nom = EX.sample_one(demo_sat, T0, DURATION_S, STEP_S)
+    epochs = np.arange(n_traj) * STEP_S
+    trajectories = [EX.trajectory_record(
+        "Nominal predicted orbit", "nominal", pos_nom, epochs, "#2fbf71",
+        simulated=True,
+        note="Demo satellite propagated by the canonical SGP4 engine.")]
+
+    # Perturbed: a controlled along-track velocity error (Phase 5 machinery).
+    err_dv_m_s = 0.35
+    r_b, v_b = EV._state(demo_sat, T0, t_burn)
+    n_mm = mean_motion_rad_s(float(np.linalg.norm(r_b)))
+    err_dev = Deviation(t_burn, np.array([0.0, -err_dv_m_s / 1000.0, 0.0]), n_mm)
+    pos_err = np.array([apply_deviation(pos_nom[i], vel_nom[i], err_dev,
+                                        float(epochs[i]))[0]
+                        for i in range(n_traj)])
+    trajectories.append(EX.trajectory_record(
+        "Perturbed trajectory", "perturbed", pos_err, epochs, "#e0533d",
+        note=(f"Controlled {err_dv_m_s:.2f} m/s along-track velocity error "
+              f"applied at T+{t_burn/3600:.2f} h. Divergence is computed, "
+              "not drawn for effect.")))
+
+    if chosen:
+        m = chosen.evaluation.maneuver
+        mit_dev = Deviation(m.t_burn_s, m.dv_rsw_km_s, n_mm)
+        pos_mit = np.array([apply_deviation(pos_nom[i], vel_nom[i], mit_dev,
+                                            float(epochs[i]))[0]
+                            for i in range(n_traj)])
+        trajectories.append(EX.trajectory_record(
+            "Mitigation trajectory", "mitigation", pos_mit, epochs, "#f2c14e",
+            note=(f"{m.describe()}; miss {chosen.evaluation.baseline_miss_km:.3f}"
+                  f" -> {chosen.evaluation.post_miss_km:.3f} km.")))
+
+    pos_threat, _ = EX.sample_one(threat_sat, T0, DURATION_S, STEP_S)
+    trajectories.append(EX.trajectory_record(
+        "Threat object orbit", "threat", pos_threat, epochs, "#8892a6",
+        simulated=False,
+        note=f"Real catalogued object {threat_obj.norad_id}, "
+             f"source {threat_obj.provenance.source}."))
+
+    # ------------------------------------------------------------- events
+    jd, fr = julian_date(T0 + timedelta(seconds=base[1]))
+    _e, r_at, _v = demo_sat.sgp4(jd, fr)
+    events = [{
+        "id": f"CJ-{DEMO_NORAD}-{threat_obj.norad_id}",
+        "kind": "conjunction", "simulated": True,
+        "primaryId": DEMO_NORAD, "threatId": threat_obj.norad_id,
+        "primaryName": "NOACK-DEMO-1", "threatName": threat_obj.name,
+        "threatIsReal": True,
+        "tcaS": round(base[1], 2),
+        "tcaUtc": (T0 + timedelta(seconds=base[1])).isoformat(),
+        "missDistanceKm": round(base[0], 4),
+        "relativeVelocityKmS": round(base[2], 4),
+        "positionKm": [round(float(c), 3) for c in r_at],
+        "frame": "TEME",
+        "note": ("The demonstration satellite is simulated; the threat object "
+                 "and its elements are real catalogue data."),
+    }]
+
+    # --------------------------------------------------------- mitigation
+    mitigation = []
+    for r in ranked[:12]:
+        e = r.evaluation
+        mitigation.append({
+            "maneuver": e.maneuver.maneuver_type.value,
+            "label": e.maneuver.describe(),
+            "deltaVMs": round(e.delta_v_m_s, 5),
+            "tBurnS": round(e.maneuver.t_burn_s, 1),
+            "propellantG": round(e.propellant_kg * 1000.0, 3),
+            "burnDurationS": round(e.burn_duration_s, 2),
+            "baselineMissKm": round(e.baseline_miss_km, 4),
+            "postMissKm": round(e.post_miss_km, 4),
+            "improvementKm": round(e.improvement_km, 4),
+            "worstSecondaryKm": (None if not np.isfinite(e.worst_secondary_km)
+                                 else round(e.worst_secondary_km, 4)),
+            "objectives": {k: round(v, 4)
+                           for k, v in r.objectives.as_dict().items()},
+            "composite": round(r.composite, 5),
+            "onParetoFront": r.on_pareto_front,
+            "viable": r.viable,
+            "rejectedReason": r.rejected_reason,
+            "selected": bool(chosen is not None and r is chosen),
+        })
+
+    # ------------------------------------------------------------ cascade
+    frag_model = FragmentationModel(fragment_count=120,
+                                    velocity_sigma_km_s=0.08, seed=SEED)
+    f_pos, f_vel = generate_fragments(np.asarray(r_at), np.asarray(_v),
+                                      frag_model)
+    cascade = {
+        "fragmentCount": frag_model.fragment_count,
+        "velocitySigmaKmS": frag_model.velocity_sigma_km_s,
+        "originKm": [round(float(c), 3) for c in r_at],
+        "originVelocityKmS": [round(float(c), 4) for c in _v],
+        "velocitiesKmS": [[round(float(c), 5) for c in v] for v in f_vel],
+        "assumptions": [
+            {"name": a.name, "value": a.value, "unit": a.unit,
+             "kind": a.kind.value, "rationale": a.rationale}
+            for a in frag_model.assumptions()],
+        "disclaimer": ("Isotropic Gaussian fragment spread. This is NOT the "
+                       "NASA standard breakup model and makes no claim about "
+                       "real fragment yield or size distribution."),
+    }
+
+    # ------------------------------------------------------------ timeline
+    timeline = [
+        {"key": "launch", "label": "Insertion", "tS": 0.0,
+         "text": "Demonstration satellite established in LEO."},
+        {"key": "orbit", "label": "Nominal orbit", "tS": 300.0,
+         "text": "Green trajectory is the canonical SGP4 prediction."},
+        {"key": "error", "label": "Controlled error", "tS": round(t_burn, 1),
+         "text": f"{err_dv_m_s:.2f} m/s along-track velocity error introduced."},
+        {"key": "threat", "label": "Conjunction detected", "tS": round(base[1] - 1800, 1),
+         "text": (f"Close approach with real object {threat_obj.norad_id} "
+                  f"at {base[0]:.3f} km.")},
+        {"key": "mitigation", "label": "Mitigation analysis", "tS": round(base[1] - 900, 1),
+         "text": f"{len(ranked)} candidates evaluated with secondary screening."},
+        {"key": "tca", "label": "Time of closest approach", "tS": round(base[1], 1),
+         "text": "Outcome shown for nominal, perturbed and mitigated cases."},
+    ]
+
+    manifest = {
+        "generatedUtc": datetime.now(timezone.utc).isoformat(),
+        "scenarioEpochUtc": T0.isoformat(),
+        "frame": "TEME",
+        "propagator": "SGP4 (sgp4 2.27, Vallado reference port)",
+        "earthRadiusKm": EX.R_EARTH_KM,
+        "demoSatelliteId": DEMO_NORAD,
+        "threatObjectId": threat_obj.norad_id,
+        "catalogueSource": "CelesTrak GP (OMM) + SATCAT",
+        "phaseProvenance": {
+            "orbitalEngine": "Phase 1", "uncertaintyModel": "Phase 3",
+            "conjunctionScreening": "Phase 4", "mitigation": "Phase 5"},
+        "cascade": cascade,
+        "notes": ("All positions precomputed by the canonical engine. The "
+                  "frontend interpolates for display only and never propagates."),
+    }
+
+    bundle = EX.ScenarioBundle(manifest=manifest, objects=records,
+                               tracks=tracks, trajectories=trajectories,
+                               events=events, mitigation=mitigation,
+                               timeline=timeline)
+    sizes = bundle.write(OUT)
+
+    log(f"\n{SEP}\nBUNDLE WRITTEN -> {OUT}\n{SEP}")
+    for k, v in sizes.items():
+        log(f"  {k:<22} {v/1024:>10,.1f} KB")
+    log(f"  total {sum(sizes.values())/1e6:.2f} MB  "
+        f"[{time.perf_counter()-t_start:.1f}s]")
+
+
+if __name__ == "__main__":
+    main()
