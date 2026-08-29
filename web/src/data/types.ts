@@ -13,6 +13,10 @@ export interface Manifest {
   frame: "TEME";
   propagator: string;
   earthRadiusKm: number;
+  /** GMST at the scenario epoch (rad), from the Phase 1 time-system module. */
+  gmstRad: number;
+  /** Earth sidereal rotation rate (rad/s). */
+  earthRotationRateRadS: number;
   demoSatelliteId: number;
   threatObjectId: number;
   catalogueSource: string;
@@ -23,7 +27,90 @@ export interface Manifest {
   durationS: number;
   phaseProvenance: Record<string, string>;
   cascade: CascadeSpec;
+  /** Phase 7: kinematic ascent metadata. Not a trajectory model — see `note`. */
+  launch: LaunchSpec;
+  /** Phase 7: the SOLVED velocity error and what it does to the miss distance. */
+  failure: FailureSolution;
+  /** Phase 7: propagated fragment cloud and the approaches it creates. */
+  cascadeResult: CascadeResult;
+  /** Phase 7: Phase 2/3 calibrated uncertainty and explanation for this encounter. */
+  intelligence: Intelligence;
   notes: string;
+}
+
+export interface LaunchSpec {
+  site: string;
+  latitudeDeg: number;
+  longitudeDeg: number;
+  durationS: number;
+  kinematic: boolean;
+  startAltitudeKm: number;
+  endAltitudeKm: number;
+  note: string;
+}
+
+export interface FailureSolution {
+  /** Magnitude of the solved error, m/s. */
+  deltaVMs: number;
+  /** The solved error as an RSW vector (radial, along-track, cross-track), m/s. */
+  dvRswMs: [number, number, number];
+  /** When the error occurs, seconds from the scenario epoch. */
+  errorEpochS: number;
+  minMissKm: number;
+  baselineMissKm: number;
+  tcaOffsetS: number;
+  relativeSpeedKmS: number;
+  /** True only when the solved miss reaches `contactThresholdKm`. */
+  impact: boolean;
+  contactThresholdKm: number;
+  evaluations: number;
+  positionKm: [number, number, number];
+  note: string;
+}
+
+export interface CascadeResult {
+  fragmentCount: number;
+  /** Collision time on the scenario clock; `timesS` are relative to it. */
+  startS: number;
+  reentered: number;
+  timesS: number[];
+  cloudRadiusKm: number[];
+  conjunctionCount: number;
+  conjunctions: {
+    tS: number;
+    fragment: number;
+    noradId: number;
+    distanceKm: number;
+  }[];
+  screeningThresholdKm: number;
+  propagator: string;
+  stateLayout: string;
+}
+
+export interface Intelligence {
+  model: string;
+  datasetRows: number;
+  trainedOn: number;
+  calibratedOn: number;
+  split: string;
+  nominalCoverage: number;
+  horizonDays: number;
+  primary: UncertaintyInterval;
+  secondary: UncertaintyInterval;
+  combinedKm: number;
+  missKm: number;
+  /** miss / combined uncertainty. Large means the encounter is well resolved. */
+  marginRatio: number | null;
+  globalImportance: { feature: string; deltaMae: number; sd: number }[];
+  localContributions: { feature: string; contributionDex: number }[];
+  summary: string;
+  caveat: string;
+}
+
+export interface UncertaintyInterval {
+  pointKm: number;
+  lowKm: number;
+  highKm: number;
 }
 
 export interface CascadeSpec {
@@ -68,7 +155,13 @@ export interface SpaceObjectRecord {
   simulated: boolean;
 }
 
-export type TrajectoryKind = "nominal" | "perturbed" | "mitigation" | "threat";
+export type TrajectoryKind =
+  | "launch"
+  | "nominal"
+  | "perturbed"
+  | "mitigation"
+  | "threat"
+  | "failure";
 
 export interface TrajectoryRecord {
   name: string;
@@ -140,4 +233,13 @@ export interface ScenarioBundle {
   timeline: TimelineStep[];
   /** [object][epoch][xyz] float32, km, TEME. Flat, object-major. */
   states: Float32Array;
+  /**
+   * [fragment][epoch][xyz] float32, km, TEME. Flat, fragment-major.
+   *
+   * These are INTEGRATED states from `export.failure.propagate_fragments`, not
+   * a straight-line extrapolation. Phase 7 requires every rendered object to
+   * correspond to a calculated state, and the earlier display approximation
+   * (constant velocity from the impact point) did not.
+   */
+  fragments: Float32Array;
 }

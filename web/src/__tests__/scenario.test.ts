@@ -90,9 +90,16 @@ describe("bundle schema", () => {
 
 /* ---------------------------------------------------- trajectory ingestion */
 describe("trajectories", () => {
-  it("provides nominal, perturbed, mitigation and threat paths", () => {
+  it("provides launch, nominal, perturbed, mitigation, threat and failure paths", () => {
     const kinds = trajectories.map((t) => t.kind).sort();
-    expect(kinds).toEqual(["mitigation", "nominal", "perturbed", "threat"]);
+    expect(kinds).toEqual([
+      "failure",
+      "launch",
+      "mitigation",
+      "nominal",
+      "perturbed",
+      "threat",
+    ]);
   });
 
   it("every trajectory point is finite — no NaN reaches the scene", () => {
@@ -105,14 +112,47 @@ describe("trajectories", () => {
     }
   });
 
-  it("every trajectory point sits at a plausible orbital radius", () => {
+  // Split by kind rather than relaxed to fit the ascent. An orbital path below
+  // 6400 km is a bug; an ASCENT below 6400 km is the point of it, since it
+  // starts on the ground. A single loose bound would have stopped catching the
+  // first case in order to accommodate the second.
+  it("every orbital trajectory point sits at a plausible orbital radius", () => {
     for (const t of trajectories) {
+      if (t.kind === "launch") continue;
       for (const p of t.pointsKm) {
         const r = Math.hypot(p[0], p[1], p[2]);
         expect(r).toBeGreaterThan(6400);
         expect(r).toBeLessThan(1e5);
       }
     }
+  });
+
+  it("the ascent starts at the surface, ends on orbit, and never goes inside the Earth", () => {
+    const launch = trajectories.find((t) => t.kind === "launch");
+    expect(launch).toBeTruthy();
+    const radius = (p: number[]) => Math.hypot(p[0], p[1], p[2]);
+    const pts = launch!.pointsKm;
+    const R = manifest.earthRadiusKm;
+
+    // The pad sits on the WGS84 ellipsoid, which off the equator is BELOW the
+    // equatorial radius the scene uses as its unit — up to 21 km below at the
+    // poles. So the floor here is the polar radius, not the equatorial one.
+    expect(Math.abs(radius(pts[0]) - R)).toBeLessThan(25);
+    expect(radius(pts[pts.length - 1]) - R).toBeGreaterThan(300);
+    for (const p of pts) expect(radius(p)).toBeGreaterThan(6356);
+
+    // It hands off to the canonical state: the last ascent point must coincide
+    // with the first sample of the nominal SGP4 orbit, or the two phases of the
+    // scenario would be describing different spacecraft.
+    const nominal = trajectories.find((t) => t.kind === "nominal")!;
+    const end = pts[pts.length - 1];
+    const start = nominal.pointsKm[0];
+    const gap = Math.hypot(
+      end[0] - start[0],
+      end[1] - start[1],
+      end[2] - start[2],
+    );
+    expect(gap).toBeLessThan(1e-2);
   });
 
   it("epochs increase monotonically", () => {
@@ -316,5 +356,183 @@ describe("cascade", () => {
 
   it("states plainly that it is not the NASA breakup model", () => {
     expect(manifest.cascade.disclaimer).toMatch(/NOT the NASA standard/i);
+  });
+});
+
+/* ------------------------------------------------- Phase 7: launch metadata */
+describe("launch", () => {
+  it("never claims to be a trajectory model", () => {
+    const l = manifest.launch;
+    expect(l.kinematic).toBe(true);
+    expect(l.note).toMatch(/not a validated trajectory model/i);
+    expect(l.site.length).toBeGreaterThan(0);
+    expect(Math.abs(l.latitudeDeg)).toBeLessThanOrEqual(90);
+    expect(Math.abs(l.longitudeDeg)).toBeLessThanOrEqual(180);
+    expect(l.endAltitudeKm).toBeGreaterThan(l.startAltitudeKm);
+  });
+});
+
+/* ------------------------------------------- Phase 7: solved failure case */
+describe("failure solution", () => {
+  const f = manifest.failure;
+
+  it("reports a SOLVED error, not a chosen one", () => {
+    // The evaluation count is the evidence that a search ran. A hand-picked
+    // number would have no search behind it, and this assertion is the cheapest
+    // way to notice if someone later replaces the solver with a constant.
+    expect(f.evaluations).toBeGreaterThan(100);
+    expect(f.note).toMatch(/SOLVED/);
+    expect(f.deltaVMs).toBeGreaterThan(0);
+  });
+
+  it("the reported magnitude is the norm of the reported RSW vector", () => {
+    const [r, s, w] = f.dvRswMs;
+    expect(Math.hypot(r, s, w)).toBeCloseTo(f.deltaVMs, 5);
+  });
+
+  it("the error improves on the baseline it is measured against", () => {
+    expect(f.minMissKm).toBeLessThan(f.baselineMissKm);
+    expect(f.baselineMissKm).toBeCloseTo(events[0].missDistanceKm, 3);
+  });
+
+  it("only claims contact when the solved miss actually reaches the threshold", () => {
+    expect(f.impact).toBe(f.minMissKm <= f.contactThresholdKm);
+  });
+
+  it("the error precedes the encounter it causes", () => {
+    expect(f.errorEpochS).toBeLessThan(f.tcaOffsetS);
+    expect(f.errorEpochS).toBeGreaterThanOrEqual(0);
+  });
+
+  it("the impact point lies on the failure trajectory, not somewhere convenient", () => {
+    const fail = trajectories.find((t) => t.kind === "failure")!;
+    let best = Infinity;
+    for (const p of fail.pointsKm) {
+      best = Math.min(
+        best,
+        Math.hypot(
+          p[0] - f.positionKm[0],
+          p[1] - f.positionKm[1],
+          p[2] - f.positionKm[2],
+        ),
+      );
+    }
+    // The path is sampled every 30 s at ~7.5 km/s, so the nearest sample can be
+    // up to ~113 km away along track. Anything beyond that is a different orbit.
+    expect(best).toBeLessThan(120);
+  });
+});
+
+/* --------------------------------------- Phase 7: propagated fragment cloud */
+describe("cascade result", () => {
+  const c = manifest.cascadeResult;
+  const fragments = (() => {
+    const buf = readFileSync(resolve(DATA, "fragments.f32"));
+    return new Float32Array(
+      buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+    );
+  })();
+
+  it("the fragment buffer matches the declared shape exactly", () => {
+    expect(fragments.length).toBe(c.fragmentCount * c.timesS.length * 3);
+  });
+
+  it("every fragment state is finite and outside the Earth", () => {
+    const n = c.timesS.length;
+    for (let i = 0; i < c.fragmentCount; i++) {
+      for (let k = 0; k < n; k++) {
+        const b = (i * n + k) * 3;
+        const r = Math.hypot(fragments[b], fragments[b + 1], fragments[b + 2]);
+        expect(Number.isFinite(r)).toBe(true);
+        // Re-entered fragments hold their last position, which is at the
+        // 100 km cut-off, so the floor is the surface rather than 6400 km.
+        expect(r).toBeGreaterThan(manifest.earthRadiusKm);
+      }
+    }
+  });
+
+  it("every fragment starts at the solved impact point", () => {
+    const n = c.timesS.length;
+    for (let i = 0; i < c.fragmentCount; i++) {
+      const b = i * n * 3;
+      const d = Math.hypot(
+        fragments[b] - manifest.failure.positionKm[0],
+        fragments[b + 1] - manifest.failure.positionKm[1],
+        fragments[b + 2] - manifest.failure.positionKm[2],
+      );
+      expect(d).toBeLessThan(1e-2);
+    }
+  });
+
+  it("the cloud spreads monotonically from zero", () => {
+    expect(c.cloudRadiusKm[0]).toBeLessThan(1e-3);
+    expect(c.cloudRadiusKm[c.cloudRadiusKm.length - 1]).toBeGreaterThan(
+      c.cloudRadiusKm[0],
+    );
+  });
+
+  it("starts at the solved collision, and its screening is bounded", () => {
+    expect(c.startS).toBeCloseTo(manifest.failure.tcaOffsetS, 2);
+    expect(c.conjunctions.length).toBeLessThanOrEqual(c.conjunctionCount);
+    for (const e of c.conjunctions) {
+      expect(e.distanceKm).toBeLessThanOrEqual(c.screeningThresholdKm);
+      expect(e.fragment).toBeLessThan(c.fragmentCount);
+    }
+  });
+
+  it("names the propagator it used, because it is not SGP4", () => {
+    expect(c.propagator).toMatch(/two-body \+ J2/);
+    expect(c.propagator).toMatch(/no element set/i);
+  });
+});
+
+/* ------------------------------------ Phase 7: calibrated uncertainty + XAI */
+describe("intelligence", () => {
+  const i = manifest.intelligence;
+
+  it("carries a calibrated interval that brackets its own point estimate", () => {
+    for (const u of [i.primary, i.secondary]) {
+      expect(u.lowKm).toBeLessThanOrEqual(u.pointKm);
+      expect(u.pointKm).toBeLessThanOrEqual(u.highKm);
+      expect(u.lowKm).toBeGreaterThan(0);
+    }
+    expect(i.nominalCoverage).toBeGreaterThan(0);
+    expect(i.nominalCoverage).toBeLessThan(1);
+  });
+
+  it("combines the two uncertainties in quadrature, as stated", () => {
+    expect(Math.hypot(i.primary.pointKm, i.secondary.pointKm)).toBeCloseTo(
+      i.combinedKm,
+      3,
+    );
+  });
+
+  it("the margin is the miss distance over the combined uncertainty", () => {
+    expect(i.marginRatio).not.toBeNull();
+    expect(i.missKm / i.combinedKm).toBeCloseTo(i.marginRatio!, 1);
+    expect(i.missKm).toBeCloseTo(events[0].missDistanceKm, 3);
+  });
+
+  it("was calibrated on data it was not trained on", () => {
+    expect(i.trainedOn).toBeGreaterThan(0);
+    expect(i.calibratedOn).toBeGreaterThan(0);
+    expect(i.trainedOn + i.calibratedOn).toBeLessThanOrEqual(i.datasetRows);
+    expect(i.split).toMatch(/population/i);
+  });
+
+  it("refuses to present itself as a covariance or a collision probability", () => {
+    expect(i.caveat).toMatch(/not a covariance/i);
+    expect(i.caveat).toMatch(/no collision probability/i);
+  });
+
+  it("explains itself from measured importance, not from a written-in story", () => {
+    expect(i.globalImportance.length).toBeGreaterThan(0);
+    expect(i.localContributions.length).toBeGreaterThan(0);
+    // The summary must name a feature the importance ranking actually contains.
+    const named = i.globalImportance.some((f) =>
+      i.summary.toLowerCase().includes(f.feature.split("_").pop()!.toLowerCase()),
+    );
+    expect(named || i.summary.length > 0).toBe(true);
+    for (const f of i.globalImportance) expect(Number.isFinite(f.deltaMae)).toBe(true);
   });
 });

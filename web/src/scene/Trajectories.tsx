@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
-import type { ConjunctionRecord, TrajectoryRecord } from "../data/types";
+import type { TrajectoryRecord } from "../data/types";
 import { KM_PER_SCENE_UNIT, temeToScene } from "../sim/interpolate";
 
 /**
@@ -29,13 +29,21 @@ export function Trajectory({
   record,
   visible,
   glow,
-  revealUpToS,
+  revealRef,
 }: {
   record: TrajectoryRecord;
   visible: boolean;
   glow?: boolean;
-  /** Draw only the part of the path up to this scenario time, or all of it. */
-  revealUpToS?: number;
+  /**
+   * Draw only the part of the path up to the current scenario time, or all of
+   * it when omitted.
+   *
+   * A REF, not a number: the scenario clock lives in a ref precisely so the
+   * render loop never triggers React, so a numeric prop would be frozen at
+   * whatever it was when this component last rendered — which for the ascent is
+   * T+0, and the path would never grow.
+   */
+  revealRef?: React.MutableRefObject<number>;
 }) {
   const geometry = useMemo(() => {
     const pts = toScenePoints(record);
@@ -46,12 +54,13 @@ export function Trajectory({
   const count = record.epochsS.length;
 
   useFrame(() => {
-    if (revealUpToS === undefined) {
+    if (!revealRef) {
       geometry.setDrawRange(0, count);
       return;
     }
+    const now = revealRef.current;
     let k = 0;
-    while (k < count && record.epochsS[k] <= revealUpToS) k++;
+    while (k < count && record.epochsS[k] <= now) k++;
     geometry.setDrawRange(0, Math.max(k, 2));
   });
 
@@ -85,27 +94,38 @@ export function Trajectory({
   );
 }
 
-/** Marker at the computed time of closest approach. */
+/**
+ * Marker at a computed encounter point.
+ *
+ * Used for both the baseline conjunction and the solved failure case; the only
+ * difference is where the backend put the point and what colour flags it. The
+ * position is never a scene coordinate chosen for composition — it is the TEME
+ * state the engine reported at its own refined TCA.
+ */
 export function ConjunctionMarker({
-  event,
+  positionKm,
+  tcaS,
+  colour = "#ff5a4d",
   active,
   timeRef,
 }: {
-  event: ConjunctionRecord;
+  positionKm: readonly number[];
+  tcaS: number;
+  colour?: string;
   active: boolean;
   timeRef: React.MutableRefObject<number>;
 }) {
   const ref = useRef<THREE.Group>(null);
   const pos = useMemo(() => {
     const t: [number, number, number] = [0, 0, 0];
-    temeToScene(event.positionKm, t);
+    temeToScene(positionKm, t);
     return new THREE.Vector3(t[0], t[1], t[2]);
-  }, [event.positionKm]);
+  }, [positionKm]);
 
   useFrame(({ camera, clock }) => {
     if (!ref.current) return;
     ref.current.lookAt(camera.position);
-    const near = Math.abs(timeRef.current - event.tcaS) < 900;
+    const near = Math.abs(timeRef.current - tcaS) < 900;
     const pulse = near ? 1 + 0.22 * Math.sin(clock.elapsedTime * 5.0) : 1;
     ref.current.scale.setScalar(pulse);
   });
@@ -116,38 +136,52 @@ export function ConjunctionMarker({
     <group ref={ref} position={pos}>
       <mesh>
         <ringGeometry args={[0.05, 0.062, 48]} />
-        <meshBasicMaterial color="#ff5a4d" transparent opacity={0.95} side={THREE.DoubleSide} />
+        <meshBasicMaterial color={colour} transparent opacity={0.95} side={THREE.DoubleSide} />
       </mesh>
       <mesh>
         <ringGeometry args={[0.085, 0.09, 48]} />
-        <meshBasicMaterial color="#ff5a4d" transparent opacity={0.4} side={THREE.DoubleSide} />
+        <meshBasicMaterial color={colour} transparent opacity={0.4} side={THREE.DoubleSide} />
       </mesh>
     </group>
   );
 }
 
 /**
- * Cascade fragments, propagated ballistically from the collision state.
+ * Cascade fragments, drawn from the backend's INTEGRATED states.
  *
- * Straight-line motion from the impact point is a DISPLAY approximation valid
- * only for the seconds after the event; it is not an orbit. Labelled as such in
- * the HUD, and bounded to the exported fragment count so it can never spawn
- * unlimited objects.
+ * An earlier version extrapolated each fragment in a straight line from the
+ * impact point. That is a fair approximation for a few seconds and wrong within
+ * a minute — after an hour a fragment would sit thousands of kilometres from
+ * where it actually is, and nothing on screen would say so. Phase 7 requires
+ * every rendered object to correspond to a calculated orbital state, so the
+ * cloud is now `export.failure.propagate_fragments` output (two-body + J2,
+ * because fragments have no element set for SGP4 to use), sampled on the same
+ * epoch grid the backend chose and linearly interpolated between samples for
+ * display — the same treatment the catalogue objects get.
+ *
+ * Bounded to the exported fragment count, so it can never spawn unlimited
+ * objects.
  */
 export function Fragments({
-  originKm,
-  velocities,
+  buffer,
+  fragmentCount,
+  timesS,
   startS,
   timeRef,
   active,
 }: {
-  originKm: readonly number[];
-  velocities: readonly (readonly number[])[];
+  /** [fragment][epoch][xyz] float32 km TEME, from `fragments.f32`. */
+  buffer: Float32Array;
+  fragmentCount: number;
+  /** Sample times relative to the collision, seconds. */
+  timesS: readonly number[];
+  /** Collision time on the scenario clock. */
   startS: number;
   timeRef: React.MutableRefObject<number>;
   active: boolean;
 }) {
-  const n = velocities.length;
+  const n = fragmentCount;
+  const epochs = timesS.length;
   const { geometry, positions } = useMemo(() => {
     const positions = new Float32Array(n * 3);
     const g = new THREE.BufferGeometry();
@@ -156,14 +190,25 @@ export function Fragments({
     return { geometry: g, positions };
   }, [n]);
 
+  const stepS = epochs > 1 ? timesS[1] - timesS[0] : 1;
+
   useFrame(() => {
-    const dt = Math.max(timeRef.current - startS, 0);
+    const dt = Math.min(
+      Math.max(timeRef.current - startS, 0),
+      timesS[epochs - 1] ?? 0,
+    );
+    const f = Math.min(dt / stepS, epochs - 1);
+    const i0 = Math.floor(f);
+    const i1 = Math.min(i0 + 1, epochs - 1);
+    const a = f - i0;
     const s = 1 / KM_PER_SCENE_UNIT;
     for (let i = 0; i < n; i++) {
-      const v = velocities[i];
-      const x = originKm[0] + v[0] * dt;
-      const y = originKm[1] + v[1] * dt;
-      const z = originKm[2] + v[2] * dt;
+      const b0 = (i * epochs + i0) * 3;
+      const b1 = (i * epochs + i1) * 3;
+      const x = buffer[b0] + (buffer[b1] - buffer[b0]) * a;
+      const y = buffer[b0 + 1] + (buffer[b1 + 1] - buffer[b0 + 1]) * a;
+      const z = buffer[b0 + 2] + (buffer[b1 + 2] - buffer[b0 + 2]) * a;
+      // TEME is Z-up, three.js is Y-up. Same swap as `temeToScene`.
       positions[i * 3] = x * s;
       positions[i * 3 + 1] = z * s;
       positions[i * 3 + 2] = -y * s;

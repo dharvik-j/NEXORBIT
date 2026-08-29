@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
+import * as THREE from "three";
 
-import { loadScenario, separationKm } from "./data/loader";
+import { loadScenarioWithSource, separationKm } from "./data/loader";
+import type { ScenarioSource } from "./data/loader";
 import type { ScenarioBundle } from "./data/types";
 import { DEFAULT_FILTERS, Filters } from "./scene/Objects";
 import { Scene, SceneToggles } from "./scene/Scene";
 import { makeStateBuffer } from "./sim/interpolate";
 import {
+  CascadePanel,
   Controls,
   DivergencePanel,
+  FailurePanel,
+  IntelligencePanel,
+  LaunchPanel,
   MitigationPanel,
   ObjectPanel,
   StatusBar,
@@ -16,16 +22,20 @@ import {
 } from "./ui/Panels";
 
 const DEFAULT_TOGGLES: SceneToggles = {
+  launch: true,
   nominal: true,
   perturbed: false,
   mitigation: false,
   threatOrbit: true,
+  failure: false,
   conjunction: true,
   cascade: false,
 };
 
 export default function App() {
   const [bundle, setBundle] = useState<ScenarioBundle | null>(null);
+  const [source, setSource] = useState<ScenarioSource>("local");
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // The scenario clock lives in a ref so the render loop never triggers React.
@@ -44,9 +54,11 @@ export default function App() {
   const [focusDemo, setFocusDemo] = useState(false);
 
   useEffect(() => {
-    loadScenario()
-      .then((b) => {
+    loadScenarioWithSource()
+      .then(({ bundle: b, source: src, fallbackReason: why }) => {
         setBundle(b);
+        setSource(src);
+        setFallbackReason(why);
         setSelected(b.manifest.demoSatelliteId);
         const first = b.mitigation.findIndex((o) => o.viable && o.deltaVMs > 0);
         setMitIndex(first >= 0 ? first : 0);
@@ -155,7 +167,14 @@ export default function App() {
         // is fill-bound on integrated graphics. The atmosphere shell already
         // softens the Earth limb, which is the only edge that would benefit.
         dpr={1}
-        gl={{ antialias: false, powerPreference: "high-performance" }}
+        gl={{
+          antialias: false,
+          powerPreference: "high-performance",
+          // Filmic tone mapping keeps the sunlit limb from clipping to white,
+          // which is what the untonemapped version did.
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.15,
+        }}
       >
         <Scene
           bundle={bundle}
@@ -180,10 +199,14 @@ export default function App() {
         visible={visibleCount}
         threats={threatActive ? 1 : 0}
         fps={fps}
+        source={source}
+        fallbackReason={fallbackReason}
       />
 
       <aside className="left">
         <ObjectPanel object={selectedObject} isDemo={isDemo} />
+        <LaunchPanel launch={bundle.manifest.launch} tS={uiTime} />
+        <IntelligencePanel intel={bundle.manifest.intelligence} />
         <div className="provenance">
           <b>Data provenance</b>
           <span>{bundle.manifest.catalogueSource}</span>
@@ -200,7 +223,7 @@ export default function App() {
         <ThreatPanel
           event={event}
           tS={uiTime}
-          uncertaintyKm={null}
+          uncertaintyKm={bundle.manifest.intelligence.combinedKm}
         />
         <DivergencePanel
           perturbedKm={divPerturbed}
@@ -213,6 +236,16 @@ export default function App() {
           onSelect={setMitIndex}
           onApply={applyMitigation}
           applied={applied}
+        />
+        <FailurePanel
+          failure={bundle.manifest.failure}
+          cascade={bundle.manifest.cascadeResult}
+          tS={uiTime}
+        />
+        <CascadePanel
+          cascade={bundle.manifest.cascadeResult}
+          spec={bundle.manifest.cascade}
+          tS={uiTime}
         />
       </aside>
 

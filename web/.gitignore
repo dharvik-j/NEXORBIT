@@ -1,2 +1,6 @@
 node_modules/
 dist/
+
+# TypeScript incremental build state — regenerated on every build.
+tsconfig.tsbuildinfo
+*.tsbuildinfo

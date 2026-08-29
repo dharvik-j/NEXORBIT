@@ -8,36 +8,83 @@ import type {
   TrajectoryRecord,
 } from "./types";
 
-const BASE = "/data";
+/** The frozen bundle shipped with the build. Always present, never optional. */
+const LOCAL = "/data";
 
-async function json<T>(name: string): Promise<T> {
-  const r = await fetch(`${BASE}/${name}`);
+/**
+ * Optional live source.
+ *
+ * Set `VITE_NOACK_API` to point at a server that serves the same six JSON
+ * documents and two binaries under one prefix. Nothing is hard-coded and no
+ * credential is read here: if a deployment needs one it belongs in the server
+ * in front of this, not in a bundle that ships to the browser. See
+ * `web/.env.example`.
+ */
+const REMOTE = (import.meta.env?.VITE_NOACK_API as string | undefined)?.replace(
+  /\/+$/,
+  "",
+);
+
+/** How long a live source gets before the local bundle is used instead. */
+const REMOTE_TIMEOUT_MS = Number(
+  import.meta.env?.VITE_NOACK_API_TIMEOUT_MS ?? 4000,
+);
+
+export type ScenarioSource = "local" | "remote";
+
+export interface LoadResult {
+  bundle: ScenarioBundle;
+  source: ScenarioSource;
+  /** Why the live source was not used, when it was configured but not used. */
+  fallbackReason: string | null;
+}
+
+async function fetchWithin(url: string, ms: number): Promise<Response> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, { signal: ctl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function json<T>(base: string, name: string, timeoutMs: number): Promise<T> {
+  const r = await fetchWithin(`${base}/${name}`, timeoutMs);
   if (!r.ok) throw new Error(`failed to load ${name}: HTTP ${r.status}`);
   return (await r.json()) as T;
 }
 
-/**
- * Load the frozen scenario bundle.
- *
- * Everything is local (Phase 6 brief §17): no external API is a dependency.
- * The adapter boundary is here, so a live source can later replace these fetches
- * without touching the visualisation layer.
- */
-export async function loadScenario(): Promise<ScenarioBundle> {
+async function binary(
+  base: string,
+  name: string,
+  timeoutMs: number,
+): Promise<Float32Array> {
+  const r = await fetchWithin(`${base}/${name}`, timeoutMs);
+  if (!r.ok) throw new Error(`failed to load ${name}: HTTP ${r.status}`);
+  return new Float32Array(await r.arrayBuffer());
+}
+
+/** Fetch and validate one complete bundle from a single prefix. */
+async function loadFrom(base: string, timeoutMs: number): Promise<ScenarioBundle> {
   const [manifest, objects, trajectories, events, mitigation, timeline] =
     await Promise.all([
-      json<Manifest>("manifest.json"),
-      json<SpaceObjectRecord[]>("objects.json"),
-      json<TrajectoryRecord[]>("trajectories.json"),
-      json<ConjunctionRecord[]>("events.json"),
-      json<MitigationOption[]>("mitigation.json"),
-      json<TimelineStep[]>("timeline.json"),
+      json<Manifest>(base, "manifest.json", timeoutMs),
+      json<SpaceObjectRecord[]>(base, "objects.json", timeoutMs),
+      json<TrajectoryRecord[]>(base, "trajectories.json", timeoutMs),
+      json<ConjunctionRecord[]>(base, "events.json", timeoutMs),
+      json<MitigationOption[]>(base, "mitigation.json", timeoutMs),
+      json<TimelineStep[]>(base, "timeline.json", timeoutMs),
     ]);
 
-  const res = await fetch(`${BASE}/states.f32`);
-  if (!res.ok) throw new Error(`failed to load states.f32: HTTP ${res.status}`);
-  const states = new Float32Array(await res.arrayBuffer());
+  const [states, fragments] = await Promise.all([
+    binary(base, "states.f32", timeoutMs),
+    binary(base, "fragments.f32", timeoutMs),
+  ]);
 
+  // Validation is not defensive noise. A truncated or mismatched buffer would
+  // otherwise render as objects sitting at the origin — inside the Earth —
+  // which looks like a physics bug rather than a transport failure.
   const expected = manifest.objectCount * manifest.epochCount * 3;
   if (states.length !== expected) {
     throw new Error(
@@ -50,7 +97,60 @@ export async function loadScenario(): Promise<ScenarioBundle> {
         `${manifest.objectCount}`,
     );
   }
-  return { manifest, objects, trajectories, events, mitigation, timeline, states };
+  const cr = manifest.cascadeResult;
+  const expectedFrag = cr.fragmentCount * cr.timesS.length * 3;
+  if (fragments.length !== expectedFrag) {
+    throw new Error(
+      `fragments.f32 has ${fragments.length} floats, manifest declares ` +
+        `${expectedFrag}`,
+    );
+  }
+  return {
+    manifest,
+    objects,
+    trajectories,
+    events,
+    mitigation,
+    timeline,
+    states,
+    fragments,
+  };
+}
+
+/**
+ * Load the scenario bundle, preferring a configured live source.
+ *
+ * THE LIVE SOURCE IS NEVER A DEPENDENCY. Phase 6 fixed the frozen local bundle
+ * as the contract and Phase 7 keeps it: if `VITE_NOACK_API` is unset, times out,
+ * errors, or returns something that fails validation, the local bundle loads and
+ * the reason is reported in the HUD. A demo that goes blank because a network
+ * call failed is not a demo.
+ */
+export async function loadScenarioWithSource(): Promise<LoadResult> {
+  if (REMOTE) {
+    try {
+      const bundle = await loadFrom(REMOTE, REMOTE_TIMEOUT_MS);
+      return { bundle, source: "remote", fallbackReason: null };
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      // Deliberately not rethrown: the local bundle is the contract.
+      console.warn(`live source ${REMOTE} unavailable, using local bundle`, e);
+      return {
+        bundle: await loadFrom(LOCAL, REMOTE_TIMEOUT_MS),
+        source: "local",
+        fallbackReason: reason,
+      };
+    }
+  }
+  return {
+    bundle: await loadFrom(LOCAL, REMOTE_TIMEOUT_MS),
+    source: "local",
+    fallbackReason: null,
+  };
+}
+
+export async function loadScenario(): Promise<ScenarioBundle> {
+  return (await loadScenarioWithSource()).bundle;
 }
 
 /** Index of an object by NORAD id, or -1. Object order matches the state buffer. */

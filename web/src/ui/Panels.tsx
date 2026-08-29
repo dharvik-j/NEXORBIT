@@ -1,10 +1,16 @@
 import type {
+  CascadeResult,
+  CascadeSpec,
   ConjunctionRecord,
+  FailureSolution,
+  Intelligence,
+  LaunchSpec,
   Manifest,
   MitigationOption,
   SpaceObjectRecord,
   TimelineStep,
 } from "../data/types";
+import type { ScenarioSource } from "../data/loader";
 import { formatDuration } from "../data/loader";
 import { CATEGORY_COLOURS, Filters } from "../scene/Objects";
 import type { SceneToggles } from "../scene/Scene";
@@ -55,6 +61,8 @@ export function StatusBar({
   visible,
   threats,
   fps,
+  source,
+  fallbackReason,
 }: {
   manifest: Manifest;
   tS: number;
@@ -64,6 +72,10 @@ export function StatusBar({
   visible: number;
   threats: number;
   fps: number;
+  /** Where the bundle came from. Shown because a silent fallback is a lie. */
+  source: ScenarioSource;
+  /** Why the live source was not used, when one was configured. */
+  fallbackReason: string | null;
 }) {
   const utc = new Date(
     new Date(manifest.scenarioEpochUtc).getTime() + tS * 1000,
@@ -88,7 +100,23 @@ export function StatusBar({
         <Stat label="FPS" value={fps.toFixed(0)}
               tone={fps < 30 ? "#ffc94d" : "#5ad1ff"} />
         <Stat label="FRAME" value={manifest.frame} />
+        <Stat
+          label="SOURCE"
+          value={source === "remote" ? "LIVE API" : "LOCAL BUNDLE"}
+          tone={
+            source === "remote"
+              ? "#2fbf71"
+              : fallbackReason
+                ? "#ffc94d"
+                : undefined
+          }
+        />
       </div>
+      {fallbackReason && (
+        <div className="fallback" title={fallbackReason}>
+          live source unavailable — serving the frozen bundle
+        </div>
+      )}
     </div>
   );
 }
@@ -405,10 +433,12 @@ export function Controls({
           <legend>Trajectories</legend>
           {(
             [
+              ["launch", "Launch ascent", "#8fd6ff"],
               ["nominal", "Nominal", "#2fbf71"],
               ["perturbed", "Perturbed", "#e0533d"],
               ["mitigation", "Mitigation", "#f2c14e"],
               ["threatOrbit", "Threat orbit", "#8892a6"],
+              ["failure", "Failure case", "#ff3b30"],
               ["conjunction", "TCA marker", "#ff5a4d"],
               ["cascade", "Cascade", "#ff8a5c"],
             ] as [keyof SceneToggles, string, string][]
@@ -486,6 +516,251 @@ export function Controls({
   );
 }
 
+
+/* ------------------------------------------------------ intelligence panel */
+
+/**
+ * Phase 2/3 output for THIS encounter: a calibrated interval and why.
+ *
+ * The number that matters is the margin — the miss distance divided by the
+ * combined uncertainty. It is the only figure here that answers "should anyone
+ * act on this?", and it is deliberately shown next to the caveat that this is a
+ * propagation-consistency estimate rather than a covariance, because a reader
+ * who mistakes it for one would read it as a collision probability. There is no
+ * collision probability anywhere in this system, by design.
+ */
+export function IntelligencePanel({ intel }: { intel: Intelligence }) {
+  const margin = intel.marginRatio;
+  const tone =
+    margin === null
+      ? undefined
+      : margin < 1
+        ? "#ff5a4d"
+        : margin < 3
+          ? "#ffc94d"
+          : "#2fbf71";
+  const pct = Math.round(intel.nominalCoverage * 100);
+
+  return (
+    <Panel
+      title="Predicted uncertainty"
+      tag={{ text: `${pct}% CONFORMAL`, tone: "#5ad1ff" }}
+    >
+      <Row
+        k="Primary"
+        v={`${intel.primary.pointKm.toFixed(3)} km`}
+        tone="#ffc94d"
+      />
+      <Row
+        k={`  ${pct}% interval`}
+        v={`${intel.primary.lowKm.toFixed(3)} – ${intel.primary.highKm.toFixed(3)} km`}
+      />
+      <Row
+        k="Secondary"
+        v={`${intel.secondary.pointKm.toFixed(3)} km`}
+        tone="#5ad1ff"
+      />
+      <Row
+        k={`  ${pct}% interval`}
+        v={`${intel.secondary.lowKm.toFixed(3)} – ${intel.secondary.highKm.toFixed(3)} km`}
+      />
+      <div className="sep" />
+      <Row k="Combined (quadrature)" v={`${intel.combinedKm.toFixed(3)} km`} />
+      <Row k="Miss distance" v={`${intel.missKm.toFixed(3)} km`} />
+      <Row
+        k="Margin"
+        v={margin === null ? "—" : `${margin.toFixed(1)}× uncertainty`}
+        tone={tone}
+      />
+      <div className="sep" />
+      <Row k="Horizon" v={`${(intel.horizonDays * 24).toFixed(2)} h`} />
+      <Row k="Trained on" v={`${intel.trainedOn.toLocaleString()} pairs`} />
+      <Row k="Calibrated on" v={`${intel.calibratedOn.toLocaleString()} pairs`} />
+      <Row k="Split" v={intel.split} />
+
+      <details className="rejected">
+        <summary>What drives this prediction</summary>
+        <p className="note">{intel.summary}</p>
+        <ul>
+          {intel.globalImportance.slice(0, 5).map((f) => (
+            <li key={f.feature}>
+              <b>{f.feature}</b> &mdash; {f.deltaMae.toFixed(4)} MAE (dex) when
+              permuted, ±{f.sd.toFixed(4)}
+            </li>
+          ))}
+        </ul>
+        <p className="note">
+          Local attribution for the demonstration satellite, in dex of predicted
+          error:
+        </p>
+        <ul>
+          {intel.localContributions.slice(0, 4).map((f) => (
+            <li key={f.feature}>
+              <b>{f.feature}</b> {f.contributionDex >= 0 ? "+" : ""}
+              {f.contributionDex.toFixed(3)}
+            </li>
+          ))}
+        </ul>
+      </details>
+
+      <p className="note">{intel.caveat}</p>
+      <p className="note dim">{intel.model}</p>
+    </Panel>
+  );
+}
+
+/* ----------------------------------------------------------- failure panel */
+
+/**
+ * The solved velocity error and what it does.
+ *
+ * The point of this panel is the word SOLVED. The error was not picked to make
+ * a collision happen: the search swept the RSW error space and refined around
+ * the minimum, and the magnitude reported here is what came out. When the
+ * minimum does not reach the contact threshold, the panel says "closest
+ * approach" and no collision is claimed.
+ */
+export function FailurePanel({
+  failure,
+  cascade,
+  tS,
+}: {
+  failure: FailureSolution;
+  cascade: CascadeResult;
+  tS: number;
+}) {
+  const [r, s, w] = failure.dvRswMs;
+  const occurred = tS >= failure.tcaOffsetS;
+  const tone = failure.impact ? "#ff3b30" : "#ffc94d";
+
+  return (
+    <Panel
+      title="Failure case"
+      tag={{
+        text: failure.impact ? (occurred ? "IMPACT" : "IMPACT PREDICTED") : "NEAR MISS",
+        tone,
+      }}
+    >
+      <Row k="Solved error" v={`${failure.deltaVMs.toFixed(4)} m/s`} tone={tone} />
+      <Row k="  radial" v={`${r >= 0 ? "+" : ""}${r.toFixed(4)} m/s`} />
+      <Row k="  along-track" v={`${s >= 0 ? "+" : ""}${s.toFixed(4)} m/s`} />
+      <Row k="  cross-track" v={`${w >= 0 ? "+" : ""}${w.toFixed(4)} m/s`} />
+      <Row k="Occurs at" v={formatDuration(failure.errorEpochS)} />
+      <div className="sep" />
+      <Row k="Miss without error" v={`${failure.baselineMissKm.toFixed(3)} km`} />
+      <Row
+        k="Miss with error"
+        v={`${failure.minMissKm.toFixed(4)} km`}
+        tone={tone}
+      />
+      <Row
+        k="Contact threshold"
+        v={`${failure.contactThresholdKm.toFixed(2)} km`}
+      />
+      <Row
+        k="Relative speed"
+        v={`${failure.relativeSpeedKmS.toFixed(3)} km/s`}
+      />
+      <Row k="Evaluations" v={failure.evaluations.toLocaleString()} />
+      <div className="sep" />
+      <Row k="Fragments" v={String(cascade.fragmentCount)} />
+      <Row
+        k="New close approaches"
+        v={`${cascade.conjunctionCount} within ${cascade.screeningThresholdKm.toFixed(0)} km`}
+        tone={cascade.conjunctionCount > 0 ? "#ffc94d" : undefined}
+      />
+      <Row k="Re-entered" v={String(cascade.reentered)} />
+      <p className="note">{failure.note}</p>
+    </Panel>
+  );
+}
+
+/* ----------------------------------------------------------- cascade panel */
+
+/** Fragment cloud growth, from the propagated states rather than a guess. */
+export function CascadePanel({
+  cascade,
+  spec,
+  tS,
+}: {
+  cascade: CascadeResult;
+  spec: CascadeSpec;
+  tS: number;
+}) {
+  const dt = tS - cascade.startS;
+  const last = cascade.timesS.length - 1;
+  const stepS = last > 0 ? cascade.timesS[1] - cascade.timesS[0] : 1;
+  const i = Math.min(Math.max(Math.round(dt / stepS), 0), last);
+  const live = dt >= 0;
+  const radius = cascade.cloudRadiusKm[i] ?? 0;
+
+  return (
+    <Panel
+      title="Cascade"
+      tag={{
+        text: live ? "PROPAGATING" : "ARMED",
+        tone: live ? "#ff8a5c" : "#7f8ea3",
+      }}
+    >
+      <Row k="Fragments" v={String(cascade.fragmentCount)} />
+      <Row
+        k="Cloud spread (rms)"
+        v={live ? `${radius.toFixed(1)} km` : "—"}
+        tone="#ff8a5c"
+      />
+      <Row
+        k="At"
+        v={live ? `${(dt / 60).toFixed(1)} min after impact` : "before impact"}
+      />
+      <Row
+        k="Spread at end"
+        v={`${(cascade.cloudRadiusKm[last] ?? 0).toFixed(1)} km`}
+      />
+      <Row k="Ejection sigma" v={`${(spec.velocitySigmaKmS * 1000).toFixed(0)} m/s`} />
+      <Row k="Propagator" v={cascade.propagator.split(" (")[0]} />
+      <details className="rejected">
+        <summary>Assumptions</summary>
+        <ul>
+          {spec.assumptions.map((a) => (
+            <li key={a.name}>
+              <b>{a.name.replaceAll("_", " ")}</b> = {a.value} {a.unit} &mdash;{" "}
+              <em>{a.kind.replaceAll("_", " ").toLowerCase()}</em>. {a.rationale}
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="note">{spec.disclaimer}</p>
+      <p className="note dim">{cascade.propagator}</p>
+    </Panel>
+  );
+}
+
+/* ------------------------------------------------------------ launch panel */
+
+/** Ascent readout. Labelled kinematic everywhere, because that is what it is. */
+export function LaunchPanel({ launch, tS }: { launch: LaunchSpec; tS: number }) {
+  const flying = tS < launch.durationS;
+  return (
+    <Panel
+      title="Launch"
+      tag={{ text: "KINEMATIC", tone: "#8fd6ff" }}
+    >
+      <Row k="Site" v={launch.site} />
+      <Row
+        k="Coordinates"
+        v={`${launch.latitudeDeg.toFixed(3)}°, ${launch.longitudeDeg.toFixed(3)}°`}
+      />
+      <Row k="Profile" v={`${launch.durationS.toFixed(0)} s to insertion`} />
+      <Row k="Insertion altitude" v={`${launch.endAltitudeKm.toFixed(1)} km`} />
+      <Row
+        k="Phase"
+        v={flying ? "ascent" : "on orbit"}
+        tone={flying ? "#8fd6ff" : "#2fbf71"}
+      />
+      <p className="note">{launch.note}</p>
+    </Panel>
+  );
+}
 
 /**
  * Trajectory divergence, in kilometres.

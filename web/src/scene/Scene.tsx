@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -10,10 +10,12 @@ import { Filters, TrackedObjects } from "./Objects";
 import { ConjunctionMarker, Fragments, Trajectory } from "./Trajectories";
 
 export interface SceneToggles {
+  launch: boolean;
   nominal: boolean;
   perturbed: boolean;
   mitigation: boolean;
   threatOrbit: boolean;
+  failure: boolean;
   cascade: boolean;
   conjunction: boolean;
 }
@@ -31,8 +33,13 @@ interface Props {
   focusDemo: boolean;
 }
 
-/** Sun direction. Fixed for the scenario window — a lighting cue, not ephemeris. */
-const SUN_DIR = new THREE.Vector3(1, 0.28, 0.55).normalize();
+/**
+ * Sun direction. Fixed for the scenario window — a lighting cue, not ephemeris,
+ * and labelled as such. Chosen so the terminator crosses the visible disc from
+ * the default camera: a fully lit globe hides the night-side city lights and
+ * reads as a flat texture rather than a planet.
+ */
+const SUN_DIR = new THREE.Vector3(0.80, 0.20, 0.42).normalize();
 
 export function Scene({
   bundle,
@@ -49,14 +56,18 @@ export function Scene({
   const traj = useMemo(() => {
     const by = (k: string) => bundle.trajectories.find((t) => t.kind === k);
     return {
+      launch: by("launch"),
       nominal: by("nominal"),
       perturbed: by("perturbed"),
       mitigation: by("mitigation"),
       threat: by("threat"),
+      failure: by("failure"),
     };
   }, [bundle.trajectories]);
 
   const event = bundle.events[0];
+  const failure = bundle.manifest.failure;
+  const cascade = bundle.manifest.cascadeResult;
 
   return (
     <>
@@ -65,7 +76,16 @@ export function Scene({
       <directionalLight position={SUN_DIR.clone().multiplyScalar(20)} intensity={1.4} />
 
       <Starfield />
-      <Earth sunDir={SUN_DIR} />
+      {/* Textures load asynchronously; Suspense keeps the rest of the scene
+          mounted meanwhile rather than blanking the canvas. */}
+      <Suspense fallback={null}>
+        <Earth
+          sunDir={SUN_DIR}
+          gmstRad={bundle.manifest.gmstRad}
+          rotationRateRadS={bundle.manifest.earthRotationRateRadS}
+          timeRef={timeRef}
+        />
+      </Suspense>
 
       <TrackedObjects
         bundle={bundle}
@@ -89,23 +109,47 @@ export function Scene({
       {traj.mitigation && (
         <Trajectory record={traj.mitigation} visible={toggles.mitigation} glow />
       )}
+      {/* The ascent is revealed as the clock passes it rather than drawn whole:
+          its samples run from T-600 s to insertion, so showing the finished
+          curve at T+0 would claim a launch that has not happened yet. */}
+      {traj.launch && (
+        <Trajectory
+          record={traj.launch}
+          visible={toggles.launch}
+          glow
+          revealRef={timeRef}
+        />
+      )}
+      {traj.failure && (
+        <Trajectory record={traj.failure} visible={toggles.failure} glow />
+      )}
 
       {event && (
         <ConjunctionMarker
-          event={event}
+          positionKm={event.positionKm}
+          tcaS={event.tcaS}
           active={toggles.conjunction}
           timeRef={timeRef}
         />
       )}
-      {event && (
-        <Fragments
-          originKm={bundle.manifest.cascade.originKm}
-          velocities={bundle.manifest.cascade.velocitiesKmS}
-          startS={event.tcaS}
-          timeRef={timeRef}
-          active={toggles.cascade}
-        />
-      )}
+      {/* The impact marker sits where the SOLVED failure trajectory actually
+          reaches its minimum separation, which is not the same point as the
+          baseline conjunction. */}
+      <ConjunctionMarker
+        positionKm={failure.positionKm}
+        tcaS={failure.tcaOffsetS}
+        colour="#ff3b30"
+        active={toggles.failure && failure.impact}
+        timeRef={timeRef}
+      />
+      <Fragments
+        buffer={bundle.fragments}
+        fragmentCount={cascade.fragmentCount}
+        timesS={cascade.timesS}
+        startS={cascade.startS}
+        timeRef={timeRef}
+        active={toggles.cascade}
+      />
 
       <CameraRig bundle={bundle} buffer={buffer} timeRef={timeRef} follow={focusDemo} />
       <FpsMeter onFps={onFps} />

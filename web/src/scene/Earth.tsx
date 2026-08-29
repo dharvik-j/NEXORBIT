@@ -1,179 +1,92 @@
 import { useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
 import * as THREE from "three";
 
 /**
- * Earth at orbital scale.
+ * Earth at orbital scale, from real NASA imagery.
  *
- * NO BUNDLED IMAGERY. A satellite basemap would carry licensing questions this
- * project does not need, so the surface is generated procedurally.
+ * TEXTURES are NASA public-domain products, downloaded once into
+ * `public/textures` and credited in `ATTRIBUTION.md`:
+ *   earth_day.jpg      Blue Marble Next Generation, topography and bathymetry
+ *   earth_night.jpg    Black Marble / VIIRS day-night band
+ *   earth_specular.jpg water mask derived from the day texture by this project
  *
- * PERFORMANCE — the reason this is a baked texture and not a shader.
- *   The first version evaluated 6-octave 3D noise ~24 times per fragment. On
- *   the Intel integrated GPU this runs on, that is roughly 2.4 billion hash
- *   operations per frame across 2.07M pixels, and it measured 2 FPS.
+ * ORIENTATION IS A CORRECTNESS MATTER, NOT DECORATION.
+ *   The catalogue objects are in TEME, which is quasi-inertial: it does not
+ *   rotate with the planet. A fixed globe would therefore place every object
+ *   over the wrong piece of ground and make ground tracks meaningless.
  *
- *   The surface does not change, so it is generated ONCE on the CPU into an
- *   equirectangular texture at load. The fragment shader then does a texture
- *   fetch, a lambert term and a rim term - a few dozen operations instead of
- *   thousands. The frame budget belongs to the 2,000 tracked objects, not to
- *   re-deriving a static planet sixty times a second.
+ *   The globe is rotated by GMST at the scenario epoch plus Earth's sidereal
+ *   rate. GMST comes from the Phase 1 time-system module and is exported in the
+ *   manifest; the rate is a constant. No orbital mechanics is duplicated here —
+ *   this applies an angle the backend computed.
+ *
+ * PERFORMANCE
+ *   An earlier version generated the surface procedurally in the fragment
+ *   shader: 6-octave 3D noise about 24 times per pixel, roughly 2.4 billion hash
+ *   operations per frame, measured at 2 FPS on integrated graphics. Sampling
+ *   three textures costs a handful of operations instead.
  */
 
-// 512x256 is deliberate. The globe covers roughly 400 px at the presentation
-// camera, so a larger map buys nothing visible, and the bake is synchronous:
-// at 1024x512 it blocked the main thread long enough that React had not mounted
-// after five seconds. Quartering the pixels brings it to well under a second.
-const TEX_W = 512;
-const TEX_H = 256;
-
-/** Deterministic value noise. Same generator as before, run once on the CPU. */
-function makeNoise() {
-  const hash = (x: number, y: number, z: number) => {
-    let h = x * 374761393 + y * 668265263 + z * 2147483647;
-    h = (h ^ (h >>> 13)) * 1274126177;
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  };
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-  const noise = (x: number, y: number, z: number) => {
-    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
-    let fx = x - ix, fy = y - iy, fz = z - iz;
-    fx = fx * fx * (3 - 2 * fx);
-    fy = fy * fy * (3 - 2 * fy);
-    fz = fz * fz * (3 - 2 * fz);
-    const c = (dx: number, dy: number, dz: number) =>
-      hash(ix + dx, iy + dy, iz + dz);
-    return lerp(
-      lerp(lerp(c(0, 0, 0), c(1, 0, 0), fx), lerp(c(0, 1, 0), c(1, 1, 0), fx), fy),
-      lerp(lerp(c(0, 0, 1), c(1, 0, 1), fx), lerp(c(0, 1, 1), c(1, 1, 1), fx), fy),
-      fz,
-    );
-  };
-  const fbm = (x: number, y: number, z: number, octaves = 5) => {
-    let v = 0, a = 0.5, s = 1;
-    for (let i = 0; i < octaves; i++) {
-      v += a * noise(x * s, y * s, z * s);
-      s *= 2.03;
-      a *= 0.5;
-    }
-    return v;
-  };
-  return { noise, fbm };
-}
-
-/**
- * Bake an equirectangular surface map.
- * RGB = albedo, A = night-side settlement glow (land only).
- */
-function buildEarthTexture(): THREE.DataTexture {
-  const t0 = performance.now();
-  const { fbm } = makeNoise();
-  const data = new Uint8Array(TEX_W * TEX_H * 4);
-
-  for (let j = 0; j < TEX_H; j++) {
-    const v = j / (TEX_H - 1);
-    const phi = v * Math.PI;
-    const sp = Math.sin(phi), cp = Math.cos(phi);
-    for (let i = 0; i < TEX_W; i++) {
-      const u = i / (TEX_W - 1);
-      const th = u * Math.PI * 2;
-      const nx = sp * Math.cos(th);
-      const ny = cp;
-      const nz = sp * Math.sin(th);
-
-      let c = fbm(nx * 2.1, ny * 2.1, nz * 2.1, 4);
-      c += 0.28 * fbm(nx * 5.3, ny * 5.3, nz * 5.3, 2);
-      const land = Math.min(Math.max((c - 0.52) / 0.06, 0), 1);
-      const lat = Math.abs(ny);
-
-      const detail = fbm(nx * 3.3 + 11, ny * 3.3, nz * 3.3, 2);
-      const oceanT = Math.min(Math.max(c / 0.9, 0), 1);
-      let r = 0.016 + (0.03 - 0.016) * oceanT;
-      let g = 0.055 + (0.10 - 0.055) * oceanT;
-      let b = 0.125 + (0.20 - 0.125) * oceanT;
-
-      const dry = Math.min(Math.max((detail - 0.15) / 0.30, 0), 1);
-      const gr = 0.10 + (0.32 - 0.10) * dry;
-      const gg = 0.20 + (0.27 - 0.20) * dry;
-      const gb = 0.10 + (0.16 - 0.10) * dry;
-
-      r = r + (gr - r) * land;
-      g = g + (gg - g) * land;
-      b = b + (gb - b) * land;
-
-      const ice = Math.min(Math.max((lat - 0.74) / 0.12, 0), 1);
-      r = r + (0.80 - r) * ice;
-      g = g + (0.85 - g) * ice;
-      b = b + (0.90 - b) * ice;
-
-      const lights =
-        land * Math.min(Math.max((fbm(nx * 14, ny * 14, nz * 14, 2) - 0.35) / 0.4, 0), 1);
-
-      const o = (j * TEX_W + i) * 4;
-      data[o] = Math.min(r * 255, 255);
-      data[o + 1] = Math.min(g * 255, 255);
-      data[o + 2] = Math.min(b * 255, 255);
-      data[o + 3] = Math.min(lights * 255, 255);
-    }
-  }
-
-  // eslint-disable-next-line no-console
-  console.info(
-    `[noack] Earth surface baked ${TEX_W}x${TEX_H} in ` +
-      `${(performance.now() - t0).toFixed(0)} ms (one time)`,
-  );
-  const tex = new THREE.DataTexture(data, TEX_W, TEX_H, THREE.RGBAFormat);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
+const TEX_BASE = "/textures";
 
 const VERT = /* glsl */ `
 varying vec3 vViewNormal;
 varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
 varying vec2 vUv;
 void main() {
-  // TWO normals, deliberately. The sun direction is a WORLD vector, so the
-  // lambert term needs a world normal - dotting it against a view normal makes
-  // the illumination rotate with the camera, which is what the first version
-  // did. The rim term is a view-space effect and keeps the view normal.
+  // Two normals, deliberately. The sun direction is a WORLD vector, so the
+  // lambert term needs a world normal; dotting it against a view normal makes
+  // the illumination rotate with the camera. The rim term is a view-space
+  // effect and keeps the view normal.
   vViewNormal = normalize(normalMatrix * normal);
   vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
   vUv = uv;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
 const FRAG = /* glsl */ `
-uniform sampler2D uSurface;
+uniform sampler2D uDay;
+uniform sampler2D uNight;
+uniform sampler2D uWater;
 uniform vec3 uSunDir;
+uniform vec3 uCameraPos;
 varying vec3 vViewNormal;
 varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
 varying vec2 vUv;
 
 void main() {
-  vec4 s = texture2D(uSurface, vUv);
-  vec3 albedo = s.rgb;
-  float lights = s.a;
+  vec3 n = normalize(vWorldNormal);
+  vec3 sun = normalize(uSunDir);
+  float lambert = dot(n, sun);
 
-  float lambert = dot(normalize(vWorldNormal), normalize(uSunDir));
-  float day = smoothstep(-0.12, 0.30, lambert);
+  // Terminator as a soft band rather than a hard edge, which is what limb
+  // twilight actually looks like from orbit.
+  float day = smoothstep(-0.18, 0.28, lambert);
 
-  vec3 night = albedo * 0.05 + vec3(1.0, 0.72, 0.36) * lights * (1.0 - day) * 0.55;
-  vec3 col = mix(night, albedo * (0.30 + 0.95 * day), day);
+  vec3 dayCol = texture2D(uDay, vUv).rgb;
+  vec3 nightCol = texture2D(uNight, vUv).rgb;
+  float water = texture2D(uWater, vUv).r;
 
-  // Graticule: an operational display, not a photograph.
-  float glat = smoothstep(0.990, 1.0, abs(cos(vUv.y * 3.14159 * 12.0)));
-  float glon = smoothstep(0.992, 1.0, abs(cos(vUv.x * 6.28318 * 12.0)));
-  col += vec3(0.16, 0.35, 0.45) * max(glat, glon) * 0.13;
+  // Night side: city lights, plus a trace of ambient so coastlines stay legible.
+  vec3 night = nightCol * 1.30 + dayCol * 0.035;
 
-  float rim = pow(1.0 - abs(dot(normalize(vViewNormal), vec3(0.0, 0.0, 1.0))), 3.0);
-  col += vec3(0.10, 0.24, 0.42) * rim * 0.35;
+  vec3 col = mix(night, dayCol * (0.10 + 0.92 * day), day);
+
+  // Specular sun glint on water only. Land is diffuse.
+  vec3 viewDir = normalize(uCameraPos - vWorldPos);
+  vec3 halfV = normalize(sun + viewDir);
+  float spec = pow(max(dot(n, halfV), 0.0), 48.0) * water * day * 0.55;
+  col += vec3(0.55, 0.68, 0.85) * spec;
+
+  // Limb brightening from atmospheric scattering, view dependent.
+  float fres = pow(1.0 - max(dot(normalize(vViewNormal), vec3(0.0, 0.0, 1.0)), 0.0), 3.2);
+  col += vec3(0.16, 0.34, 0.62) * fres * day * 0.40;
+  col += vec3(0.03, 0.07, 0.16) * fres * (1.0 - day);
 
   gl_FragColor = vec4(col, 1.0);
 }
@@ -194,46 +107,96 @@ uniform vec3 uSunDir;
 varying vec3 vViewNormal;
 varying vec3 vWorldNormal;
 void main() {
-  float i = pow(0.64 - dot(vViewNormal, vec3(0.0, 0.0, 1.0)), 3.0);
-  float lit = smoothstep(-0.45, 0.45,
+  float rim = pow(max(0.70 - dot(vViewNormal, vec3(0.0, 0.0, 1.0)), 0.0), 2.6);
+  float lit = smoothstep(-0.35, 0.45,
                          dot(normalize(vWorldNormal), normalize(uSunDir)));
-  vec3 c = mix(vec3(0.07, 0.14, 0.30), vec3(0.30, 0.55, 1.0), lit);
-  gl_FragColor = vec4(c, clamp(i, 0.0, 1.0) * 0.8);
+  // Rayleigh-ish tint: deeper blue where lit, near-black on the night limb.
+  vec3 c = mix(vec3(0.02, 0.05, 0.12), vec3(0.34, 0.58, 1.0), lit);
+  gl_FragColor = vec4(c, clamp(rim, 0.0, 1.0) * (0.22 + 0.62 * lit));
 }
 `;
 
-export function Earth({ sunDir }: { sunDir: THREE.Vector3 }) {
-  const texture = useMemo(buildEarthTexture, []);
+export interface EarthProps {
+  sunDir: THREE.Vector3;
+  /** GMST at the scenario epoch, radians. Computed by the Phase 1 time module. */
+  gmstRad: number;
+  /** Earth sidereal rotation rate, rad/s. Exported by the backend. */
+  rotationRateRadS: number;
+  timeRef: React.MutableRefObject<number>;
+}
+
+export function Earth({
+  sunDir,
+  gmstRad,
+  rotationRateRadS,
+  timeRef,
+}: EarthProps) {
+  const [day, night, water] = useLoader(THREE.TextureLoader, [
+    `${TEX_BASE}/earth_day.jpg`,
+    `${TEX_BASE}/earth_night.jpg`,
+    `${TEX_BASE}/earth_specular.jpg`,
+  ]);
+
+  useMemo(() => {
+    for (const t of [day, night, water]) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.anisotropy = 4;
+    }
+    day.colorSpace = THREE.SRGBColorSpace;
+    night.colorSpace = THREE.SRGBColorSpace;
+    water.colorSpace = THREE.NoColorSpace;
+  }, [day, night, water]);
+
+  const globe = useRef<THREE.Group>(null);
   const mat = useRef<THREE.ShaderMaterial>(null);
   const atmo = useRef<THREE.ShaderMaterial>(null);
 
   const uniforms = useMemo(
-    () => ({ uSurface: { value: texture }, uSunDir: { value: sunDir.clone() } }),
-    [texture, sunDir],
+    () => ({
+      uDay: { value: day },
+      uNight: { value: night },
+      uWater: { value: water },
+      uSunDir: { value: sunDir.clone() },
+      uCameraPos: { value: new THREE.Vector3() },
+    }),
+    [day, night, water, sunDir],
   );
   const atmoUniforms = useMemo(
     () => ({ uSunDir: { value: sunDir.clone() } }),
     [sunDir],
   );
 
-  useFrame(() => {
-    if (mat.current) mat.current.uniforms.uSunDir.value.copy(sunDir);
+  useFrame(({ camera }) => {
+    if (globe.current) {
+      // Equirectangular textures start at 180 deg W, hence the pi offset.
+      globe.current.rotation.y =
+        gmstRad + rotationRateRadS * timeRef.current - Math.PI;
+    }
+    if (mat.current) {
+      mat.current.uniforms.uSunDir.value.copy(sunDir);
+      mat.current.uniforms.uCameraPos.value.copy(camera.position);
+    }
     if (atmo.current) atmo.current.uniforms.uSunDir.value.copy(sunDir);
   });
 
   return (
     <group>
-      <mesh>
-        <sphereGeometry args={[1, 72, 48]} />
-        <shaderMaterial
-          ref={mat}
-          vertexShader={VERT}
-          fragmentShader={FRAG}
-          uniforms={uniforms}
-        />
-      </mesh>
-      <mesh scale={1.03}>
-        <sphereGeometry args={[1, 48, 32]} />
+      <group ref={globe}>
+        <mesh>
+          <sphereGeometry args={[1, 96, 64]} />
+          <shaderMaterial
+            ref={mat}
+            vertexShader={VERT}
+            fragmentShader={FRAG}
+            uniforms={uniforms}
+          />
+        </mesh>
+      </group>
+      {/* The atmosphere is NOT inside the rotating group: it is spherically
+          symmetric, so rotating it would only waste matrix updates. */}
+      <mesh scale={1.022}>
+        <sphereGeometry args={[1, 64, 48]} />
         <shaderMaterial
           ref={atmo}
           vertexShader={ATMO_VERT}
@@ -249,8 +212,8 @@ export function Earth({ sunDir }: { sunDir: THREE.Vector3 }) {
   );
 }
 
-/** Static starfield. One Points object, no per-star overhead. */
-export function Starfield({ count = 2600 }: { count?: number }) {
+/** Static starfield. One Points object, deterministic, no per-star overhead. */
+export function Starfield({ count = 2400 }: { count?: number }) {
   const geom = useMemo(() => {
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
@@ -262,16 +225,18 @@ export function Starfield({ count = 2600 }: { count?: number }) {
     for (let i = 0; i < count; i++) {
       const u = rnd() * 2 - 1;
       const th = rnd() * Math.PI * 2;
-      const r = 90 + rnd() * 20;
+      const r = 120 + rnd() * 30;
       const s = Math.sqrt(1 - u * u);
       pos[i * 3] = r * s * Math.cos(th);
       pos[i * 3 + 1] = r * u;
       pos[i * 3 + 2] = r * s * Math.sin(th);
+      // Most stars are faint and a few are bright; a uniform field reads as
+      // noise rather than as a sky.
+      const w = Math.pow(rnd(), 2.2) * 0.85 + 0.15;
       const t = rnd();
-      const w = 0.6 + 0.4 * rnd();
-      col[i * 3] = w * (0.82 + 0.18 * t);
-      col[i * 3 + 1] = w * 0.94;
-      col[i * 3 + 2] = w * (1.0 - 0.12 * t);
+      col[i * 3] = w * (0.84 + 0.16 * t);
+      col[i * 3 + 1] = w * 0.93;
+      col[i * 3 + 2] = w * (1.0 - 0.1 * t);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -282,11 +247,11 @@ export function Starfield({ count = 2600 }: { count?: number }) {
   return (
     <points geometry={geom}>
       <pointsMaterial
-        size={1.6}
+        size={1.5}
         sizeAttenuation={false}
         vertexColors
         transparent
-        opacity={0.85}
+        opacity={0.8}
         depthWrite={false}
       />
     </points>
