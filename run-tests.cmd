@@ -2,7 +2,7 @@
 rem ===========================================================================
 rem  NOACK - run both test suites.
 rem
-rem  319 Python tests and 67 frontend tests. The frontend tests read the REAL
+rem  330 Python tests and 77 frontend tests. The frontend tests read the REAL
 rem  exported bundle from web\public\data, so a backend change that breaks the
 rem  contract fails here rather than in the browser.
 rem
