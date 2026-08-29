@@ -20,6 +20,7 @@ from sgp4.api import Satrec
 
 from noack.data import catalog as C
 from noack.conjunction import screening as SCREEN
+from noack.conjunction.events import ConjunctionEvent, ObjectRef, make_event_id
 from noack.data.providers import GP_GROUPS, CelesTrakProvider, SatcatProvider
 from noack.export import failure as FAIL
 from noack.export import launch as LAUNCH
@@ -42,6 +43,7 @@ from noack.ml import splits as MLSPLIT
 from noack.ml.features import (FEATURE_NAMES, build_features,
                                elements_from_satrec)
 from noack.simulation.scenarios import FragmentationModel, generate_fragments
+from noack.threat import ranking as TR
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "web" / "public" / "data"
@@ -62,6 +64,15 @@ STEP_S = 30.0
 BACKGROUND_OBJECTS = 2000
 DEMO_NORAD = 99001
 SEED = 20260829
+
+#: Display units for the frozen feature vector. Presentation only - the model
+#: never sees these, and a name missing here simply renders unitless.
+UNITS = {
+    "dt_days": "d", "sma_km": "km", "perigee_alt_km": "km",
+    "apogee_alt_km": "km", "mean_alt_km": "km", "inclination_deg": "deg",
+    "mean_motion_rev_day": "rev/d", "period_min": "min", "raan_deg": "deg",
+    "argp_deg": "deg",
+}
 
 SEP = "=" * 74
 
@@ -415,6 +426,11 @@ def main() -> None:
     # ------------------------------------------------------------- events
     jd, fr = julian_date(T0 + timedelta(seconds=base[1]))
     _e, r_at, _v = demo_sat.sgp4(jd, fr)
+    _e2, r_th, v_th = threat_sat.sgp4(jd, fr)
+    _va, _vb = np.asarray(_v), np.asarray(v_th)
+    encounter_angle = float(np.degrees(np.arccos(np.clip(
+        float(np.dot(_va, _vb)) / (np.linalg.norm(_va) * np.linalg.norm(_vb)),
+        -1.0, 1.0))))
     events = [{
         "id": f"CJ-{DEMO_NORAD}-{threat_obj.norad_id}",
         "kind": "conjunction", "simulated": True,
@@ -521,6 +537,18 @@ def main() -> None:
                 "lowKm": round(float(10 ** lo_[0]), 6),
                 "highKm": round(float(10 ** hi_[0]), 6)}
 
+    def feature_rows(sat: Satrec) -> list[dict]:
+        """The ACTUAL model input vector, named and in order.
+
+        Exported so the demo can show what the model was fed rather than a
+        plausible-looking selection invented for the screen. It is the same
+        `build_features` call the prediction uses, on the same elements.
+        """
+        vec = build_features(elements_from_satrec(sat), horizon_days, True)
+        return [{"name": nm, "value": round(float(v), 6),
+                 "unit": UNITS.get(nm, "")}
+                for nm, v in zip(FEATURE_NAMES, vec)]
+
     unc_demo = predict_for(demo_sat)
     unc_threat = predict_for(threat_sat)
     # Independent errors add in quadrature. Stated as an assumption, not a fact:
@@ -591,6 +619,11 @@ def main() -> None:
             "medianWidthDex": round(cov.median_width, 4),
             "verdict": cov.verdict(),
         },
+        "featureNames": list(FEATURE_NAMES),
+        "featureVector": feature_rows(demo_sat),
+        "featureVectorThreat": feature_rows(threat_sat),
+        "target": ("log10 of the TLE-to-TLE propagation-inconsistency magnitude "
+                   "in km, over the requested interval"),
         "globalImportance": [
             {"feature": nm, "deltaMae": round(d, 5), "sd": round(sd, 5)}
             for nm, d, sd in imps[:8]],
@@ -724,6 +757,63 @@ def main() -> None:
             f"dv {adr_ranked[0].plan.delta_v_m_s:.1f} m/s  "
             f"[{time.perf_counter()-t_adr:.1f}s]")
 
+
+    # ---- threat assessment, from the Phase 4 ranking engine ----------------
+    # Phase 4 built this indicator and the bundle never carried it, so the UI
+    # had a miss distance and no assessment of what it means. The factors are
+    # multiplied, not summed, and every one is exported: an indicator whose
+    # components are hidden is a number the audience has to take on faith.
+    def _ref(o, rec) -> ObjectRef:
+        return ObjectRef(
+            norad_id=rec["noradId"], name=rec["name"],
+            object_type=rec["objectType"], ops_status=rec["opsStatus"],
+            orbital_regime=rec["regime"], data_age_days=rec["ageDays"],
+            freshness=rec["freshness"], source=rec["source"],
+            source_timestamp=rec["epoch"])
+
+    rec_demo = next(r for r in records if r["noradId"] == DEMO_NORAD)
+    rec_threat = next(r for r in records if r["noradId"] == threat_obj.norad_id)
+    tca_dt = T0 + timedelta(seconds=base[1])
+    threat_event = ConjunctionEvent(
+        event_id=make_event_id(DEMO_NORAD, threat_obj.norad_id, tca_dt),
+        object_a=_ref(demo_obj, rec_demo), object_b=_ref(threat_obj, rec_threat),
+        tca=tca_dt, miss_distance_km=base[0], relative_velocity_km_s=base[2],
+        encounter_angle_deg=encounter_angle,
+        position_a_km=[float(c) for c in r_at],
+        position_b_km=[float(c) for c in r_th],
+        velocity_a_km_s=[float(c) for c in _va],
+        velocity_b_km_s=[float(c) for c in _vb],
+        frame="TEME", screening_epoch=T0,
+        ml_uncertainty_km=combined,
+        ml_interval_km=(unc_demo["lowKm"], unc_demo["highKm"]),
+        ml_interval_nominal=0.90,
+        ml_model_version="phase2-gb + phase3-conformal",
+        coarse_step_s=10.0)
+    risk_value, risk_factors = TR.score(threat_event)
+    threat = {
+        "eventId": threat_event.event_id,
+        "screeningRisk": round(risk_value, 6),
+        "factors": {k: round(v, 5) for k, v in risk_factors.as_dict().items()},
+        "explanation": TR.explain(threat_event),
+        "encounterAngleDeg": round(encounter_angle, 3),
+        "inputs": {
+            "missDistanceKm": round(base[0], 4),
+            "relativeVelocityKmS": round(base[2], 4),
+            "timeToTcaS": round(base[1], 1),
+            "mlUncertaintyKm": round(combined, 6),
+            "dataAgeDaysA": rec_demo["ageDays"],
+            "dataAgeDaysB": rec_threat["ageDays"],
+            "objectTypeA": rec_demo["objectType"],
+            "objectTypeB": rec_threat["objectType"],
+        },
+        "note": ("A screening INDICATOR, deliberately not called a probability. "
+                 "It is the product of five bounded factors, each shown. "
+                 "Deterministic orbital mechanics fixes the geometry; the ML "
+                 "model contributes only the uncertainty factor."),
+    }
+    log(f"  threat: screening risk {risk_value:.5f}  "
+        + " ".join(f"{k}={v:.2f}" for k, v in risk_factors.as_dict().items()))
+
     # ------------------------------------------------------------ timeline
     timeline = [
         {"key": "launch", "label": "Launch", "tS": 0.0,
@@ -807,6 +897,7 @@ def main() -> None:
                      "the Phase 5 evaluator with golden-section TCA refinement."),
         },
         "adr": adr,
+        "threat": threat,
         "cascadeResult": {
             "fragmentCount": casc.fragment_count,
             # timesS are relative to the collision; startS puts them on the

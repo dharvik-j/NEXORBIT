@@ -20,6 +20,16 @@ run.cmd
 Double-click **`run.cmd`** in this folder, or run the command above. It opens
 **http://localhost:5180**. Press Ctrl+C in the window to stop.
 
+There are **two modes**, sharing one engine and one loaded bundle:
+
+| | Route | For |
+|---|---|---|
+| **Engineering Mode** | `http://localhost:5180/#/` | Every panel, every number, free exploration |
+| **Mission Demo** | `http://localhost:5180/#/demo` | A guided 14-beat cinematic walkthrough |
+
+The `▶ MISSION DEMO` button at the top of the Engineering Mode opens the demo;
+`← Exit demo` comes back. Neither re-fetches the bundle.
+
 The scenario bundle is committed, so nothing else is needed. No network at
 runtime, no API key, no configuration.
 
@@ -379,7 +389,27 @@ Two figures drift legitimately between rebuilds: `generatedUtc`, and per-object
 
 ## 16. Demo scenario — what to click
 
-Full script with talking points: `docs/final_demo.md`. The short version:
+### The guided version
+
+Open **http://localhost:5180/#/demo** and press **START MISSION**. Fourteen
+beats run themselves, with `Play / Pause / Step / Back / Restart` throughout and
+a *"How was this calculated?"* panel on every beat:
+
+```
+OBSERVE → ML ANALYSIS → LAUNCH → CRUISE → CONTROLLED ERROR → DIVERGENCE
+→ CONJUNCTION → COLLISION → CASCADE → REWIND → CORRECTED ANALYSIS
+→ MITIGATION → SAFE TRAJECTORY → MISSION COMPLETE
+```
+
+The ML beat animates the ten-stage pipeline and shows the **actual 18-element
+feature vector** fed to the model, then its real output and calibrated interval.
+Every beat is badged `REAL CATALOGUE DATA` or `SYNTHETIC`. Rewind resets the
+clock only — nothing is recomputed, because nothing can be: the scenario was
+solved once, offline.
+
+### The manual version
+
+Full script with talking points: `docs/final_demo.md`. In Engineering Mode:
 
 1. **Open** http://localhost:5180. Click any object — note the real epoch, data
    age and freshness. Exactly one object is labelled `SIMULATED`.

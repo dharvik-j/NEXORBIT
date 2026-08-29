@@ -1,0 +1,230 @@
+/* Mission Demo chrome.
+   A different visual register from the Engineering Mode: fewer surfaces, larger
+   type, one thing to read at a time. The 3D scene underneath is byte-identical —
+   only the overlay changes. Kept in its own file so the Engineering Mode's
+   stylesheet is untouched by this work. */
+
+.mode-switch {
+  position: absolute; top: 56px; left: 50%; transform: translateX(-50%);
+  z-index: 5; background: rgba(255, 201, 77, 0.1);
+  border: 1px solid var(--gold); color: var(--gold);
+  padding: 6px 16px; border-radius: 3px; cursor: pointer;
+  font-family: inherit; font-size: 11px; letter-spacing: 0.18em;
+}
+.mode-switch:hover { background: rgba(255, 201, 77, 0.2); }
+
+/* ------------------------------------------------------------ start screen */
+.demo-start {
+  position: fixed; inset: 0; display: flex; align-items: center;
+  justify-content: center; padding: 24px; overflow-y: auto;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(20, 44, 78, 0.55), transparent 62%),
+    var(--bg);
+}
+.demo-start .inner { max-width: 780px; width: 100%; }
+.demo-start h1 {
+  font-size: clamp(28px, 5vw, 52px); letter-spacing: 0.22em; margin: 0 0 14px;
+  color: var(--cyan); font-weight: 600; line-height: 1.1;
+}
+.demo-start .sub {
+  color: var(--text); font-size: 14px; line-height: 1.65; margin: 0 0 26px;
+  max-width: 62ch;
+}
+.demo-start .legend {
+  display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px;
+}
+.demo-start .item {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px;
+  border: 1px solid var(--edge); border-radius: 4px; background: var(--panel);
+}
+.demo-start .item .swatch {
+  width: 12px; height: 12px; border-radius: 50%; flex: 0 0 12px; margin-top: 3px;
+}
+.demo-start .item.real .swatch {
+  background: var(--cyan); box-shadow: 0 0 10px var(--cyan);
+}
+.demo-start .item.syn .swatch {
+  background: var(--gold); box-shadow: 0 0 10px var(--gold);
+}
+.demo-start .item b {
+  display: block; font-size: 10px; letter-spacing: 0.18em; margin-bottom: 4px;
+}
+.demo-start .item.real b { color: var(--cyan); }
+.demo-start .item.syn b { color: var(--gold); }
+.demo-start .item span { color: var(--dim); font-size: 12px; line-height: 1.6; }
+.demo-start .item span b {
+  display: inline; color: var(--text); letter-spacing: 0; font-size: 12px;
+}
+.demo-start .actions {
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+}
+.demo-start .actions button {
+  background: rgba(90, 209, 255, 0.06); border: 1px solid var(--edge);
+  color: var(--text); padding: 10px 18px; border-radius: 3px; cursor: pointer;
+  font-family: inherit; font-size: 12px; letter-spacing: 0.1em;
+}
+.demo-start .actions .go {
+  background: rgba(47, 191, 113, 0.16); border-color: var(--green);
+  color: var(--green); font-size: 14px; padding: 12px 28px;
+  letter-spacing: 0.18em;
+}
+.demo-start .actions .go:hover { background: rgba(47, 191, 113, 0.28); }
+.demo-start .foot {
+  color: #5c6675; font-size: 11px; line-height: 1.6; margin: 22px 0 0;
+  max-width: 66ch;
+}
+
+/* ------------------------------------------------------------------- chrome */
+.demo-top {
+  position: absolute; top: 0; left: 0; right: 0; height: 48px; z-index: 4;
+  display: flex; align-items: center; gap: 18px; padding: 0 16px;
+  background: linear-gradient(180deg, rgba(4, 8, 14, 0.9), transparent);
+}
+.demo-exit {
+  background: transparent; border: 1px solid var(--edge); color: var(--dim);
+  padding: 5px 11px; border-radius: 3px; cursor: pointer; font-family: inherit;
+  font-size: 11px;
+}
+.demo-exit:hover { border-color: var(--cyan); color: var(--cyan); }
+.demo-chapter { display: flex; align-items: center; gap: 12px; }
+.demo-chapter .num {
+  font-family: var(--mono); color: var(--dim); font-size: 11px;
+}
+.demo-chapter .lbl {
+  font-size: 14px; letter-spacing: 0.18em; text-transform: uppercase;
+  color: var(--cyan);
+}
+.demo-chapter .badge {
+  font-size: 8.5px; letter-spacing: 0.16em; padding: 2px 7px; border-radius: 2px;
+  border: 1px solid;
+}
+.demo-chapter .badge.syn { color: var(--gold); border-color: var(--gold); }
+.demo-chapter .badge.real { color: var(--cyan); border-color: var(--edge-strong); }
+.demo-clock {
+  margin-left: auto; font-family: var(--mono); color: var(--dim); font-size: 12px;
+}
+
+/* --------------------------------------------------------------- narrative */
+/* A scrim, not a panel. The globe is the subject and must stay visible through
+   the text; a solid card would punch a rectangle out of the composition. */
+.demo-scrim {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 62%; z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    to top, rgba(4, 6, 11, 0.94) 0%, rgba(4, 6, 11, 0.72) 38%,
+    rgba(4, 6, 11, 0.28) 68%, transparent 100%);
+}
+
+.demo-narrative {
+  position: absolute; left: 24px; bottom: 108px; z-index: 4; max-width: 560px;
+}
+.demo-narrative .what {
+  font-size: clamp(17px, 2.2vw, 24px); line-height: 1.35; margin: 0 0 10px;
+  color: var(--text); font-weight: 500;
+}
+.demo-narrative .why {
+  font-size: 13px; line-height: 1.65; color: var(--dim); margin: 0 0 10px;
+  max-width: 58ch;
+}
+.how-toggle {
+  background: transparent; border: none; color: var(--cyan); cursor: pointer;
+  font-family: inherit; font-size: 11px; letter-spacing: 0.1em; padding: 2px 0;
+}
+.demo-narrative .how {
+  margin-top: 8px; padding: 10px 12px; background: var(--panel);
+  border: 1px solid var(--edge); border-radius: 4px;
+  max-height: 40vh; overflow-y: auto;
+}
+.demo-narrative .how .row { font-size: 11.5px; padding: 2px 0; }
+
+/* ---------------------------------------------------------------- controls */
+.demo-controls {
+  position: absolute; left: 24px; right: 24px; bottom: 20px; z-index: 4;
+}
+.demo-controls .bar { display: flex; gap: 3px; margin-bottom: 10px; }
+.demo-controls .seg {
+  flex: 1; height: 3px; border-radius: 2px; background: rgba(90, 209, 255, 0.14);
+}
+.demo-controls .seg.done { background: var(--cyan); }
+.demo-controls .seg.on {
+  background: linear-gradient(
+    90deg, var(--cyan) var(--p, 0%), rgba(90, 209, 255, 0.14) var(--p, 0%));
+}
+.demo-controls .buttons { display: flex; gap: 8px; }
+.demo-controls button {
+  background: rgba(90, 209, 255, 0.06); border: 1px solid var(--edge);
+  color: var(--text); padding: 7px 14px; border-radius: 3px; cursor: pointer;
+  font-family: inherit; font-size: 12px;
+}
+.demo-controls button:disabled { opacity: 0.35; cursor: default; }
+.demo-controls .prime { color: var(--green); border-color: rgba(47, 191, 113, 0.5); }
+
+/* ------------------------------------------------------------- ml pipeline */
+.ml-pipeline {
+  position: absolute; top: 62px; right: 24px; z-index: 4; display: flex;
+  gap: 16px; max-height: calc(100vh - 210px);
+}
+.ml-pipeline .stages {
+  display: flex; flex-direction: column; gap: 2px; width: 190px; flex: 0 0 190px;
+}
+.ml-pipeline .stage {
+  display: flex; gap: 9px; align-items: flex-start; padding: 5px 8px;
+  border-left: 2px solid rgba(90, 209, 255, 0.14); opacity: 0.35;
+  transition: opacity 0.35s, border-color 0.35s;
+}
+.ml-pipeline .stage.done { opacity: 0.75; border-left-color: var(--cyan); }
+.ml-pipeline .stage.on {
+  opacity: 1; border-left-color: var(--gold); background: rgba(255, 201, 77, 0.06);
+}
+.ml-pipeline .stage .dot {
+  width: 6px; height: 6px; border-radius: 50%; margin-top: 5px; flex: 0 0 6px;
+  background: var(--dim);
+}
+.ml-pipeline .stage.done .dot { background: var(--cyan); }
+.ml-pipeline .stage.on .dot { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
+.ml-pipeline .stage b {
+  display: block; font-size: 11px; font-weight: 500; color: var(--text);
+}
+.ml-pipeline .stage span { font-size: 9.5px; color: var(--dim); line-height: 1.4; }
+
+.ml-detail {
+  width: 300px; flex: 0 0 300px; background: var(--panel);
+  border: 1px solid var(--edge); border-radius: 4px; padding: 12px 14px;
+  overflow-y: auto; backdrop-filter: blur(9px);
+}
+.ml-detail h3 {
+  margin: 0 0 6px; font-size: 10px; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--cyan); font-weight: 600;
+}
+.ml-detail h3:not(:first-child) { margin-top: 14px; }
+.ml-detail .hint {
+  font-size: 10.5px; color: var(--dim); margin: 0 0 8px; line-height: 1.5;
+}
+.ml-detail .row {
+  display: flex; justify-content: space-between; gap: 10px; padding: 2px 0;
+  font-size: 11.5px;
+}
+.ml-detail .row .k { color: var(--dim); }
+.ml-detail .row .v { font-family: var(--mono); text-align: right; }
+.ml-detail .row .v.small { font-size: 9.5px; line-height: 1.4; max-width: 60%; }
+.ml-detail .features { display: flex; flex-direction: column; gap: 1px; }
+.ml-detail .feat {
+  display: flex; justify-content: space-between; gap: 10px; font-size: 10.5px;
+  padding: 2px 4px; border-radius: 2px;
+  opacity: 0.2; transform: translateX(8px);
+  transition: opacity 0.3s, transform 0.3s, background 0.3s;
+}
+.ml-detail .feat.in {
+  opacity: 1; transform: none; background: rgba(90, 209, 255, 0.05);
+}
+.ml-detail .feat .fn { color: var(--dim); font-family: var(--mono); }
+.ml-detail .feat .fv { font-family: var(--mono); color: var(--text); }
+.ml-detail .feat .fv em { color: var(--dim); font-style: normal; margin-left: 3px; }
+
+/* Below this the ML pipeline would cover the globe, which is the one thing the
+   audience needs to see. Drop it rather than shrink it into illegibility - the
+   same values are in the "how was this calculated" panel either way. */
+@media (max-width: 1100px) {
+  .ml-pipeline { display: none; }
+  .demo-narrative { max-width: 52ch; }
+}

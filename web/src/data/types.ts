@@ -37,7 +37,35 @@ export interface Manifest {
   intelligence: Intelligence;
   /** Phase 5 debris-removal prioritisation, surfaced in the final integration. */
   adr: AdrPlan;
+  /** Phase 4 screening-risk indicator for the flagship conjunction. */
+  threat: ThreatAssessment;
   notes: string;
+}
+
+export interface ThreatAssessment {
+  eventId: string;
+  /** Product of the five factors below. An INDICATOR, never a probability. */
+  screeningRisk: number;
+  factors: {
+    proximity: number;
+    energy: number;
+    uncertainty: number;
+    freshness: number;
+    consequence: number;
+  };
+  explanation: string;
+  encounterAngleDeg: number;
+  inputs: {
+    missDistanceKm: number;
+    relativeVelocityKmS: number;
+    timeToTcaS: number;
+    mlUncertaintyKm: number;
+    dataAgeDaysA: number;
+    dataAgeDaysB: number;
+    objectTypeA: string;
+    objectTypeB: string;
+  };
+  note: string;
 }
 
 export interface AdrPlan {
@@ -139,6 +167,14 @@ export interface Intelligence {
   marginRatio: number | null;
   globalImportance: { feature: string; deltaMae: number; sd: number }[];
   localContributions: { feature: string; contributionDex: number }[];
+  /** The frozen feature vector's names, in model input order. */
+  featureNames: string[];
+  /** The ACTUAL vector fed to the model for the demo satellite. */
+  featureVector: FeatureValue[];
+  /** The same, for the threat object. */
+  featureVectorThreat: FeatureValue[];
+  /** What the model predicts — stated so it cannot be mistaken for a Pc. */
+  target: string;
   /** Model ladder on the held-out test fold, worst first. */
   ladder: LadderEntry[];
   /** True only if the learned model beat the physics-only power law. */
@@ -155,6 +191,12 @@ export interface Intelligence {
   };
   summary: string;
   caveat: string;
+}
+
+export interface FeatureValue {
+  name: string;
+  value: number;
+  unit: string;
 }
 
 export interface LadderEntry {

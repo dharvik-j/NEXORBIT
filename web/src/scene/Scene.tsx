@@ -7,6 +7,7 @@ import type { ScenarioBundle } from "../data/types";
 import { fillPositions, StateBuffer } from "../sim/interpolate";
 import { Earth, Starfield } from "./Earth";
 import { Filters, TrackedObjects } from "./Objects";
+import { ImpactFlash } from "../demo/ImpactFlash";
 import { ConjunctionMarker, Fragments, Trajectory } from "./Trajectories";
 
 export interface SceneToggles {
@@ -31,6 +32,17 @@ interface Props {
   onVisibleCount: (n: number) => void;
   onFps: (fps: number) => void;
   focusDemo: boolean;
+  /**
+   * Optional collision flash, used only by the Mission Demo.
+   *
+   * Passed in rather than derived here so the Engineering Mode renders exactly
+   * what it always did: omit it and the scene is unchanged, mesh for mesh.
+   */
+  impact?: {
+    positionKm: readonly number[];
+    tImpact: number;
+    active: boolean;
+  };
 }
 
 /**
@@ -52,6 +64,7 @@ export function Scene({
   onVisibleCount,
   onFps,
   focusDemo,
+  impact,
 }: Props) {
   const traj = useMemo(() => {
     const by = (k: string) => bundle.trajectories.find((t) => t.kind === k);
@@ -142,6 +155,14 @@ export function Scene({
         active={toggles.failure && failure.impact}
         timeRef={timeRef}
       />
+      {impact && (
+        <ImpactFlash
+          positionKm={impact.positionKm}
+          tImpact={impact.tImpact}
+          timeRef={timeRef}
+          active={impact.active}
+        />
+      )}
       <Fragments
         buffer={bundle.fragments}
         fragmentCount={cascade.fragmentCount}

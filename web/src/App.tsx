@@ -7,6 +7,8 @@ import type { ScenarioSource } from "./data/loader";
 import type { ScenarioBundle } from "./data/types";
 import { DEFAULT_FILTERS, Filters } from "./scene/Objects";
 import { Scene, SceneToggles } from "./scene/Scene";
+import { MissionDemo } from "./demo/MissionDemo";
+import { useRoute } from "./routes";
 import { makeStateBuffer } from "./sim/interpolate";
 import {
   AdrPanel,
@@ -34,6 +36,9 @@ const DEFAULT_TOGGLES: SceneToggles = {
 };
 
 export default function App() {
+  // One bundle, loaded once, shared by both modes. Switching modes must not
+  // re-fetch 9.9 MB, and both experiences must be looking at the same data.
+  const [route, go] = useRoute();
   const [bundle, setBundle] = useState<ScenarioBundle | null>(null);
   const [source, setSource] = useState<ScenarioSource>("local");
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
@@ -147,6 +152,10 @@ export default function App() {
     );
   }
 
+  if (route === "demo") {
+    return <MissionDemo bundle={bundle} onExit={() => go("engineering")} />;
+  }
+
   const event = bundle.events[0];
   const selectedObject =
     bundle.objects.find((o) => o.noradId === selected) ?? null;
@@ -191,6 +200,10 @@ export default function App() {
           focusDemo={focusDemo}
         />
       </Canvas>
+
+      <button className="mode-switch" onClick={() => go("demo")}>
+        ▶ MISSION DEMO
+      </button>
 
       <StatusBar
         manifest={bundle.manifest}
