@@ -168,6 +168,40 @@ index is 13.8%; propagation is **0.9%**. Refinement is the first genuine
 acceleration target, and it is currently a Python
 loop over pairs — vectorising it is free before any language change is considered.
 
+### Full-catalogue run — 19,141 objects, 2-hour window, 5 km threshold
+
+| stage | value |
+|---|---|
+| coarse grid | 720 epochs @ 10 s, screening radius 83.0 km |
+| pairs | 183,179,370 → **469,473 candidates** (99.744% rejected, **390×**) |
+| **events found** | **2,620** |
+| propagate / index / refine / ML | 3.9 s / 106.6 s / 8,297.5 s / 393.1 s |
+| total | 8,801 s (2.4 h), peak **362 MB** |
+| invalid states filtered | 321,120 |
+
+**Refinement is 94% of that run.** It is an unvectorised Python loop over 469,473
+pairs — the single acceleration target, and an algorithmic one.
+
+Event statistics: miss distance p5 1.019 / p50 3.643 / p95 4.896 km; relative
+velocity p5 0.877 / p50 10.452 / p95 14.750 km/s; ML uncertainty p5 0.051 /
+p50 0.891 / p95 3.157 km.
+
+**Highest-ranked event:**
+
+```
+LEMUR-2-GREENBERG  /  STARLINK-32002      2026-08-29 14:43:07
+miss 1.317 km | v_rel 14.750 km/s | encounter angle 150.3 deg
+predicted uncertainty 9.18 km | screening_risk 0.7703
+  = consequence 1.00 x freshness 0.98 x proximity 0.95
+    x energy 0.95 x uncertainty 0.87
+TCA refined in 16 evaluations from a 10 s coarse step
+```
+
+Two real, named, operational LEO payloads in a near-head-on crossing. **Its
+predicted propagation uncertainty (9.18 km) is seven times its miss distance
+(1.317 km)** — the clearest possible statement of why this output is a screening
+indicator and not a probability.
+
 ## 7. ML integration
 
 Phase 3's model is connected exactly as the brief specifies:
