@@ -41,6 +41,11 @@ R_EARTH_KM = 6378.137
 MIN_RADIUS_KM = 6400.0
 MAX_RADIUS_KM = 1e5
 
+#: Earth's sidereal rotation rate. Exported so the frontend can orient the
+#: globe against the inertial TEME frame the objects live in. Without this the
+#: continents would be fixed in inertial space and every ground track wrong.
+EARTH_ROTATION_RATE_RAD_S = 7.2921158553e-5
+
 
 @dataclass
 class TrackSet:
@@ -141,6 +146,11 @@ class ScenarioBundle:
     events: list[dict] = field(default_factory=list)
     mitigation: list[dict] = field(default_factory=list)
     timeline: list[dict] = field(default_factory=list)
+    #: (n_fragment, n_time, 3) propagated fragment positions in TEME km, or
+    #: None. Written as a binary sidecar for the same reason `states.f32` is:
+    #: 120 fragments x 61 epochs is 22,000 numbers, and JSON would cost roughly
+    #: three times the bytes to say the same thing less precisely.
+    fragments: Optional[np.ndarray] = None
 
     def write(self, out_dir: Path) -> dict[str, int]:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -153,6 +163,7 @@ class ScenarioBundle:
 
         self.manifest.update({
             "schemaVersion": SCHEMA_VERSION,
+            "earthRotationRateRadS": EARTH_ROTATION_RATE_RAD_S,
             "objectCount": n_obj,
             "epochCount": n_t,
             "stateLayout": "objectMajor:[object][epoch][xyz] float32 km TEME",
@@ -160,6 +171,16 @@ class ScenarioBundle:
             if n_t > 1 else 0.0,
             "durationS": float(self.tracks.epochs_s[-1]) if n_t else 0.0,
         })
+
+        if self.fragments is not None:
+            frag = np.nan_to_num(np.asarray(self.fragments, dtype=np.float32),
+                                 nan=0.0, posinf=0.0, neginf=0.0)
+            (out_dir / "fragments.f32").write_bytes(frag.tobytes())
+            sizes["fragments.f32"] = (out_dir / "fragments.f32").stat().st_size
+            self.manifest.setdefault("cascadeResult", {}).update({
+                "stateLayout":
+                    "fragmentMajor:[fragment][epoch][xyz] float32 km TEME",
+            })
 
         for name, payload in (("manifest.json", self.manifest),
                               ("objects.json", self.objects),

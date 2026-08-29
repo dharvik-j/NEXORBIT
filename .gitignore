@@ -5,3 +5,17 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
+
+# Regenerable download cache — 40 MB of CelesTrak GP/SATCAT responses.
+# Phase 7 forbids committing caches; `NOACK_OFFLINE=1` reads it, and any build
+# without it simply refetches from the public source.
+outputs/catalog_cache/
+
+# Local build cache for the demo satellite phasing solve.
+web/public/data/_demo_cache.json
+
+# Local environment overrides. `.env.example` is the committed template; the
+# real file must never be, even though nothing in this project needs a secret.
+.env
+.env.*
+!.env.example

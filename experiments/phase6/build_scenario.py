@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +20,8 @@ from sgp4.api import Satrec
 
 from noack.data import catalog as C
 from noack.data.providers import GP_GROUPS, CelesTrakProvider, SatcatProvider
+from noack.export import failure as FAIL
+from noack.export import launch as LAUNCH
 from noack.export import scenario as EX
 from noack.mitigation import adr as ADR
 from noack.mitigation import evaluate as EV
@@ -28,11 +31,28 @@ from noack.mitigation.dynamics import (Deviation, apply_deviation,
 from noack.mitigation.maneuver import Maneuver, ManeuverType, candidate_grid
 from noack.mitigation.scenarios import make_object, mean_motion_for_altitude
 from noack.orbital import regimes as rg
-from noack.orbital.timescales import julian_date
+from noack.orbital.timescales import gmst_at, julian_date
+from noack.ml import calibration as CAL
+from noack.ml import dataset as MLDS
+from noack.ml import evaluation as MLEV
+from noack.ml import explain as XAI
+from noack.ml import models as MLMOD
+from noack.ml import splits as MLSPLIT
+from noack.ml.features import (FEATURE_NAMES, build_features,
+                               elements_from_satrec)
 from noack.simulation.scenarios import FragmentationModel, generate_fragments
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "web" / "public" / "data"
+# The Phase 2/3 residual dataset is built from the reference project's TLE
+# file. Overridable so the build is not tied to one machine layout.
+TLE_FILE = Path(os.environ.get(
+    "NOACK_TLE_FILE", ROOT.parent / "sdarc" / "data" / "tle_data.txt"))
+# Set NOACK_OFFLINE=1 to build from `outputs/catalog_cache` without touching the
+# network. Phases 6 and 7 both require that a live source is never a hard
+# dependency, and a build that can hang on a slow CDN is exactly that.
+# Provenance still records whether each group came from cache.
+OFFLINE = os.environ.get("NOACK_OFFLINE", "").strip() not in ("", "0", "false")
 
 # Fixed epoch so the whole scenario is reproducible.
 T0 = datetime(2026, 8, 29, 0, 0, 0, tzinfo=timezone.utc)
@@ -51,10 +71,11 @@ def log(m: str) -> None:
 
 # --------------------------------------------------------------- catalogue
 def load_catalogue() -> list[C.SpaceObject]:
-    prov = CelesTrakProvider(offline=False)
+    prov = CelesTrakProvider(offline=OFFLINE)
     fetched = prov.fetch_many(GP_GROUPS)
     try:
-        satcat = C.build_satcat_index(SatcatProvider().fetch().records)
+        satcat = C.build_satcat_index(
+            SatcatProvider(offline=OFFLINE).fetch().records)
     except Exception:                                        # noqa: BLE001
         satcat = {}
     rep = C.CatalogReport()
@@ -65,7 +86,8 @@ def load_catalogue() -> list[C.SpaceObject]:
                          res.from_cache, (f"group={g}",))
         objs += C.from_omm(res.records, p, satcat, rep, T0)
     objs = C.deduplicate(objs, rep)
-    log(f"  catalogue: {len(objs):,} distinct objects")
+    src = "cache" if OFFLINE else "live"
+    log(f"  catalogue: {len(objs):,} distinct objects ({src})")
     return objs
 
 
@@ -422,9 +444,146 @@ def main() -> None:
                        "real fragment yield or size distribution."),
     }
 
+    # ================================================================
+    # PHASE 7 — launch, ML intelligence, solved failure case, cascade
+    # ================================================================
+
+    # ---- launch: kinematic ascent handing off to the canonical state ----
+    site = LAUNCH.SITES["KOUROU"]
+    asc_t, asc_pos = LAUNCH.ascent_profile(
+        site, pos_nom[0], vel_nom[0], 0.0, T0, duration_s=600.0, samples=90)
+    asc_alt = LAUNCH.altitude_series_km(asc_pos)
+    trajectories.insert(0, EX.trajectory_record(
+        "Launch ascent (kinematic)", "launch", asc_pos, asc_t, "#8fd6ff",
+        note=("Kinematic ascent profile from " + site.name + ". NOT a validated "
+              "trajectory model: thrust, staging and drag are not modelled. It "
+              "interpolates between the real launch-site position in TEME and "
+              "the canonical SGP4 insertion state.")))
+    log(f"  launch profile: {site.name}, {len(asc_t)} samples, "
+        f"{asc_alt[0]:.1f} -> {asc_alt[-1]:.1f} km")
+
+    # ---- Phase 3 uncertainty and explanation, on THIS encounter ----
+    log(f"  Phase 2/3 model on {TLE_FILE.name} ...")
+    t_ml = time.perf_counter()
+    mldata = MLDS.load_from_tle_file(TLE_FILE)
+    y_ml = mldata.y_log10
+    msplit = MLSPLIT.population_split(mldata, seed=SEED)
+    Xtr, ytr = mldata.X[msplit.train], y_ml[msplit.train]
+    model = MLMOD.make_gradient_boost(SEED).fit(Xtr, ytr)
+    conf = CAL.SplitConformal(normalise=True)
+    conf.fit_difficulty(Xtr, ytr, model, seed=SEED)
+    conf.fit(mldata.X[msplit.val], y_ml[msplit.val], model, X_train=Xtr)
+
+    # The model predicts propagation-consistency error over an interval, so the
+    # interval it is asked about is the lead time to this encounter.
+    horizon_days = max(base[1] / 86400.0, 1e-3)
+
+    def predict_for(sat: Satrec) -> dict:
+        X = build_features(elements_from_satrec(sat), horizon_days,
+                           True).reshape(1, -1)
+        lo_, pt_, hi_ = conf.interval(X, model, nominal=0.90)
+        # Six decimals, not four. These are hundredths of a kilometre, so 4 dp
+        # leaves only two significant figures — enough that the published margin
+        # ratio disagreed with the ratio of the published numbers it came from.
+        return {"pointKm": round(float(10 ** pt_[0]), 6),
+                "lowKm": round(float(10 ** lo_[0]), 6),
+                "highKm": round(float(10 ** hi_[0]), 6)}
+
+    unc_demo = predict_for(demo_sat)
+    unc_threat = predict_for(threat_sat)
+    # Independent errors add in quadrature. Stated as an assumption, not a fact:
+    # nothing in a public element set establishes that they are independent.
+    combined = float(np.hypot(unc_demo["pointKm"], unc_threat["pointKm"]))
+
+    Xte, yte = mldata.X[msplit.test], y_ml[msplit.test]
+    imps = MLEV.permutation_importance(model, Xte, yte, FEATURE_NAMES,
+                                       n_repeats=3, seed=SEED)
+    pds = [XAI.partial_dependence(model, Xte, FEATURE_NAMES.index(nm), nm,
+                                  seed=SEED) for nm, _d, _sd in imps[:5]]
+    demo_X = build_features(elements_from_satrec(demo_sat), horizon_days, True)
+    local = XAI.local_contributions(model, demo_X, Xtr, FEATURE_NAMES,
+                                    seed=SEED)[:6]
+
+    intelligence = {
+        "model": "Phase 2 gradient boosting + Phase 3 normalised split conformal",
+        "datasetRows": int(len(mldata)),
+        "trainedOn": int(len(msplit.train)),
+        "calibratedOn": int(conf.n_calibration),
+        "split": "grouped by orbital population",
+        "nominalCoverage": 0.90,
+        "horizonDays": round(horizon_days, 4),
+        "primary": unc_demo,
+        "secondary": unc_threat,
+        "combinedKm": round(combined, 6),
+        "missKm": round(base[0], 4),
+        "marginRatio": (round(base[0] / combined, 3) if combined > 0 else None),
+        "globalImportance": [
+            {"feature": nm, "deltaMae": round(d, 5), "sd": round(sd, 5)}
+            for nm, d, sd in imps[:8]],
+        "localContributions": [
+            {"feature": nm, "contributionDex": round(c, 4)} for nm, c in local],
+        "summary": XAI.summarise(imps, pds),
+        "caveat": ("A TLE-to-TLE propagation-consistency estimate, not true "
+                   "position error and not a covariance. Public element sets "
+                   "carry no covariance, so no collision probability is "
+                   "computed anywhere in this system."),
+    }
+    log(f"    uncertainty {unc_demo['pointKm']:.3f} / "
+        f"{unc_threat['pointKm']:.3f} km, combined {combined:.3f} km, "
+        f"margin {intelligence['marginRatio']}x  "
+        f"[{time.perf_counter()-t_ml:.1f}s]")
+    log(f"    {intelligence['summary']}")
+
+    # ---- failure case: SOLVE for the error, do not choose it ----
+    # The error epoch is placed where a cross-track error has maximum
+    # authority, so the solved magnitude is the smallest that can produce the
+    # encounter. See failure.best_error_epoch_s for why that is not stagecraft.
+    t_err = FAIL.best_error_epoch_s(demo_sat, T0, base[1])
+    log(f"  solving for the velocity error at T+{t_err/3600:.3f} h ...")
+    t_solve = time.perf_counter()
+    impact = FAIL.solve_impact_delta_v(ev, demo_sat, threat_sat, t_err,
+                                       base[1], baseline=base,
+                                       dv_range_m_s=12.0, coarse_samples=25,
+                                       refine_passes=4)
+    log(f"    {impact.describe()}  "
+        f"[{impact.searched} evaluations, {time.perf_counter()-t_solve:.1f}s]")
+
+    fail_dev = Deviation(t_err, impact.dv_rsw_m_s / 1000.0, n_mm)
+    pos_fail = np.array([apply_deviation(pos_nom[i], vel_nom[i], fail_dev,
+                                         float(epochs[i]))[0]
+                         for i in range(n_traj)])
+    trajectories.append(EX.trajectory_record(
+        "Failure trajectory", "failure", pos_fail, epochs, "#ff3b30",
+        note=(f"RSW velocity error "
+              f"[{impact.dv_rsw_m_s[0]:+.3f}, {impact.dv_rsw_m_s[1]:+.3f}, "
+              f"{impact.dv_rsw_m_s[2]:+.3f}] m/s at T+{t_err/3600:.2f} h, "
+              f"SOLVED over "
+              f"{impact.searched} evaluations as the value that minimises the "
+              f"miss distance ({impact.min_miss_km:.4f} km against a baseline "
+              f"of {impact.baseline_miss_km:.4f} km) rather than chosen for "
+              f"effect.")))
+
+    # ---- cascade from the solved encounter point ----
+    log("  propagating the fragment cloud ...")
+    t_casc = time.perf_counter()
+    _fp2, f_vel2 = generate_fragments(impact.position_km, impact.velocity_km_s,
+                                      frag_model)
+    casc = FAIL.propagate_fragments(
+        impact.position_km, f_vel2,
+        duration_s=max(min(3600.0, DURATION_S - impact.tca_offset_s), 600.0),
+        step_s=60.0, integrator_step_s=15.0)
+    casc_events = FAIL.count_cascade_conjunctions(
+        casc, tracks.positions_km, [r["noradId"] for r in records],
+        tracks.epochs_s - impact.tca_offset_s, threshold_km=25.0,
+        max_events=300)
+    log(f"    {casc.summary()}, {len(casc_events)} screened close approaches  "
+        f"[{time.perf_counter()-t_casc:.1f}s]")
+
     # ------------------------------------------------------------ timeline
     timeline = [
-        {"key": "launch", "label": "Insertion", "tS": 0.0,
+        {"key": "launch", "label": "Launch", "tS": 0.0,
+         "text": f"Kinematic ascent from {site.name}."},
+        {"key": "insertion", "label": "Insertion", "tS": 1.0,
          "text": "Demonstration satellite established in LEO."},
         {"key": "orbit", "label": "Nominal orbit", "tS": 300.0,
          "text": "Green trajectory is the canonical SGP4 prediction."},
@@ -433,10 +592,21 @@ def main() -> None:
         {"key": "threat", "label": "Conjunction detected", "tS": round(base[1] - 1800, 1),
          "text": (f"Close approach with real object {threat_obj.norad_id} "
                   f"at {base[0]:.3f} km.")},
+        {"key": "intelligence", "label": "Uncertainty", "tS": round(base[1] - 1500, 1),
+         "text": (f"Calibrated 90% interval: combined {combined:.3f} km "
+                  f"against a {base[0]:.3f} km miss.")},
         {"key": "mitigation", "label": "Mitigation analysis", "tS": round(base[1] - 900, 1),
          "text": f"{len(ranked)} candidates evaluated with secondary screening."},
         {"key": "tca", "label": "Time of closest approach", "tS": round(base[1], 1),
          "text": "Outcome shown for nominal, perturbed and mitigated cases."},
+        {"key": "failure", "label": "Failure case",
+         "tS": round(impact.tca_offset_s, 1),
+         "text": (f"Solved {impact.delta_v_m_s:.4f} m/s RSW error drives "
+                  f"the miss to {impact.min_miss_km:.3f} km.")},
+        {"key": "cascade", "label": "Cascade",
+         "tS": round(impact.tca_offset_s + 60.0, 1),
+         "text": (f"{casc.fragment_count} fragments, {len(casc_events)} "
+                  f"new close approaches screened.")},
     ]
 
     manifest = {
@@ -445,21 +615,74 @@ def main() -> None:
         "frame": "TEME",
         "propagator": "SGP4 (sgp4 2.27, Vallado reference port)",
         "earthRadiusKm": EX.R_EARTH_KM,
+        # GMST at the scenario epoch, from the Phase 1 time-system module. The
+        # frontend rotates the globe by gmst0 + rate*t so the continents sit
+        # correctly under the TEME object positions.
+        "gmstRad": round(gmst_at(T0), 9),
         "demoSatelliteId": DEMO_NORAD,
         "threatObjectId": threat_obj.norad_id,
         "catalogueSource": "CelesTrak GP (OMM) + SATCAT",
         "phaseProvenance": {
             "orbitalEngine": "Phase 1", "uncertaintyModel": "Phase 3",
-            "conjunctionScreening": "Phase 4", "mitigation": "Phase 5"},
+            "conjunctionScreening": "Phase 4", "mitigation": "Phase 5",
+            "integration": "Phase 7"},
         "cascade": cascade,
+        "intelligence": intelligence,
+        "launch": {
+            "site": site.name,
+            "latitudeDeg": site.latitude_deg,
+            "longitudeDeg": site.longitude_deg,
+            "durationS": 600.0,
+            "kinematic": True,
+            "startAltitudeKm": round(float(asc_alt[0]), 3),
+            "endAltitudeKm": round(float(asc_alt[-1]), 3),
+            "note": ("Kinematic ascent profile, not a validated trajectory "
+                     "model. Both endpoints are real; the shape between them "
+                     "is a display choice."),
+        },
+        "failure": {
+            "deltaVMs": round(impact.delta_v_m_s, 6),
+            "dvRswMs": [round(float(c), 6) for c in impact.dv_rsw_m_s],
+            "errorEpochS": round(t_err, 1),
+            "minMissKm": round(impact.min_miss_km, 5),
+            "baselineMissKm": round(impact.baseline_miss_km, 5),
+            "tcaOffsetS": round(impact.tca_offset_s, 2),
+            "relativeSpeedKmS": round(impact.relative_speed_km_s, 4),
+            "impact": bool(impact.impact),
+            "contactThresholdKm": FAIL.CONTACT_THRESHOLD_KM,
+            "evaluations": impact.searched,
+            "positionKm": [round(float(c), 3) for c in impact.position_km],
+            "note": ("The velocity error is SOLVED as the value that minimises "
+                     "the miss distance across a swept and refined range, not "
+                     "chosen to produce a collision. Miss distances come from "
+                     "the Phase 5 evaluator with golden-section TCA refinement."),
+        },
+        "cascadeResult": {
+            "fragmentCount": casc.fragment_count,
+            # timesS are relative to the collision; startS puts them on the
+            # scenario clock. Keeping them relative means the frontend never has
+            # to subtract to index the fragment buffer.
+            "startS": round(impact.tca_offset_s, 2),
+            "reentered": casc.reentered,
+            "timesS": [round(float(t), 1) for t in casc.times_s],
+            "cloudRadiusKm": [round(float(v), 3) for v in casc.cloud_radius_km],
+            "conjunctionCount": len(casc_events),
+            "conjunctions": casc_events[:60],
+            "screeningThresholdKm": 25.0,
+            "propagator": ("two-body + J2 (fragments have no element set, so "
+                           "SGP4 cannot represent them)"),
+        },
         "notes": ("All positions precomputed by the canonical engine. The "
                   "frontend interpolates for display only and never propagates."),
     }
 
+    timeline.sort(key=lambda step: step["tS"])
+
     bundle = EX.ScenarioBundle(manifest=manifest, objects=records,
                                tracks=tracks, trajectories=trajectories,
                                events=events, mitigation=mitigation,
-                               timeline=timeline)
+                               timeline=timeline,
+                               fragments=casc.positions_km)
     sizes = bundle.write(OUT)
 
     log(f"\n{SEP}\nBUNDLE WRITTEN -> {OUT}\n{SEP}")
