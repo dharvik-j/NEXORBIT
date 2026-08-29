@@ -165,6 +165,19 @@ class ManeuverEvaluator:
         return (ca.miss_distance_km, (ca.tca - self.epoch).total_seconds(),
                 ca.relative_speed_km_s)
 
+    def refined_miss(self, sat_a: Satrec, sat_b: Satrec,
+                     deviation: Optional[Deviation] = None
+                     ) -> Optional[tuple[float, float, float]]:
+        """Refined (miss_km, tca_offset_s, rel_speed) for an arbitrary deviation.
+
+        `evaluate` answers questions about a MANOEUVRE. Phase 7's failure solver
+        asks about an arbitrary RSW velocity ERROR, which is not a manoeuvre and
+        must not be recorded as one. Rather than have that caller fabricate a
+        mislabelled `Maneuver`, or grow a second copy of the coarse-bracket plus
+        golden-section refinement, this exposes the primitive both already use.
+        """
+        return self._pair_miss(sat_a, sat_b, deviation)
+
     def baseline(self, sat_primary: Satrec, sat_threat: Satrec
                  ) -> tuple[float, float, float]:
         """Un-manoeuvred close approach. Raises if the pair never comes close."""
