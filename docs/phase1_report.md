@@ -768,7 +768,19 @@ Tests (from `gdg/noack/`) — expect **42 passed**:
 |---|---|
 | SDARC (reference, upstream) | `43f81153dd37df2d9340729847c6d01ba70041b5` |
 | SDARC working tree | +1 line (`mission_report.py:131`), uncommitted, documented §29 |
-| NOACK | new repository — Phase 1 commits, see `git -C noack log --oneline` |
+| **NOACK HEAD** | **`c969438797273a101e94fa38d54ff6bd5903ef81`** |
+
+NOACK Phase 1 history — 7 commits, clean tree:
+
+```
+c969438  phase1: audit documentation and Phase 1 report
+442f086  phase1: scientific validation figures
+9c32ae5  phase1: repository forensics and audit scripts
+583771c  phase1: baseline tests including Vallado SGP4 verification vector
+c8ff662  phase1: data layer - TLE ingestion, checksums, de-duplication, epoch selection
+e21998e  phase1: orbital layer - time systems, frames, batch propagation
+97cc8ca  phase1: scaffold NOACK package and provenance record
+```
 
 ---
 
