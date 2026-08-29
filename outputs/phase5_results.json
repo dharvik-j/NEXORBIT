@@ -1,0 +1,282 @@
+{
+ "scenarios": {
+  "A_safe": {
+   "conjunction": false
+  },
+  "B_conjunction": {
+   "conjunction": true,
+   "baseline_miss_km": 0.8697009810276133,
+   "tca_offset_s": 5939.5003,
+   "rel_velocity_km_s": 3.1190799594727086,
+   "n_candidates": 43,
+   "n_viable": 23,
+   "n_rejected": 20,
+   "seconds": 6.153123800002504,
+   "best": {
+    "maneuver": "ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h",
+    "delta_v_m_s": 0.1,
+    "post_miss_km": 2.5039671833919006,
+    "propellant_g": 12.05091232142852,
+    "composite": 0.37926985839906296
+   }
+  },
+  "C_late_warning": {
+   "conjunction": true,
+   "baseline_miss_km": 1.1904182034607078,
+   "tca_offset_s": 335444.076102,
+   "rel_velocity_km_s": 3.424469345490017,
+   "n_candidates": 43,
+   "n_viable": 21,
+   "n_rejected": 22,
+   "seconds": 8.78576189999876,
+   "best": {
+    "maneuver": "NO_MANEUVER 0.0000 m/s at T+92.93 h",
+    "delta_v_m_s": 0.0,
+    "post_miss_km": 1.1904182034607078,
+    "propellant_g": 0.0,
+    "composite": 0.3809533087446287
+   }
+  },
+  "D_early_warning": {
+   "conjunction": true,
+   "baseline_miss_km": 1.1904182034607078,
+   "tca_offset_s": 335444.076102,
+   "rel_velocity_km_s": 3.424469345490017,
+   "n_candidates": 43,
+   "n_viable": 25,
+   "n_rejected": 18,
+   "seconds": 32.68958450000355,
+   "best": {
+    "maneuver": "ALONG_TRACK_RETROGRADE 0.0500 m/s at T+21.18 h",
+    "delta_v_m_s": 0.05,
+    "post_miss_km": 29.756157619479524,
+    "propellant_g": 6.0255259817987294,
+    "composite": 0.009666666666666667
+   }
+  },
+  "E_avoidance": {
+   "conjunction": true,
+   "baseline_miss_km": 0.8697009810276133,
+   "tca_offset_s": 5939.5003,
+   "rel_velocity_km_s": 3.1190799594727086,
+   "n_candidates": 43,
+   "n_viable": 23,
+   "n_rejected": 20,
+   "seconds": 5.8295051000022795,
+   "best": {
+    "maneuver": "ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h",
+    "delta_v_m_s": 0.1,
+    "post_miss_km": 2.5039671833919006,
+    "propellant_g": 12.05091232142852,
+    "composite": 0.37926985839906296
+   }
+  },
+  "F_bad_maneuver": {
+   "conjunction": true,
+   "baseline_miss_km": 0.8697009810276133,
+   "tca_offset_s": 5939.5003,
+   "rel_velocity_km_s": 3.1190799594727086,
+   "n_candidates": 43,
+   "n_viable": 22,
+   "n_rejected": 21,
+   "seconds": 13.036240499997803,
+   "best": {
+    "maneuver": "ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h",
+    "delta_v_m_s": 0.1,
+    "post_miss_km": 2.5039671833919006,
+    "propellant_g": 12.05091232142852,
+    "composite": 0.37926985839906296
+   }
+  },
+  "G_adr": {
+   "conjunction": true,
+   "baseline_miss_km": 0.17958983178357663,
+   "tca_offset_s": 18572.016261,
+   "rel_velocity_km_s": 0.013273124767151952,
+   "n_candidates": 43,
+   "n_viable": 27,
+   "n_rejected": 16,
+   "seconds": 6.1765053999988595,
+   "best": {
+    "maneuver": "ALONG_TRACK_POSIGRADE 0.0050 m/s at T+0.00 h",
+    "delta_v_m_s": 0.005,
+    "post_miss_km": 0.343147995172379,
+    "propellant_g": 0.6025588821834127,
+    "composite": 0.39547629874390855
+   }
+  },
+  "H_uncertain": {
+   "conjunction": true,
+   "baseline_miss_km": 0.8697009810276133,
+   "tca_offset_s": 5939.5003,
+   "rel_velocity_km_s": 3.1190799594727086,
+   "n_candidates": 43,
+   "n_viable": 23,
+   "n_rejected": 20,
+   "seconds": 6.525054600002477,
+   "best": {
+    "maneuver": "ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h",
+    "delta_v_m_s": 0.1,
+    "post_miss_km": 2.5039671833919006,
+    "propellant_g": 12.05091232142852,
+    "composite": 0.37926985839906296
+   }
+  }
+ },
+ "warning_time": [
+  {
+   "label": "15 min",
+   "warning_s": 900.0,
+   "dv_m_s": null
+  },
+  {
+   "label": "30 min",
+   "warning_s": 1800.0,
+   "dv_m_s": null
+  },
+  {
+   "label": "1 h",
+   "warning_s": 3600.0,
+   "dv_m_s": 2.862336925474911,
+   "post_miss_km": 5.000327463961367,
+   "propellant_g": 344.71698631931116
+  },
+  {
+   "label": "6 h",
+   "warning_s": 21600.0,
+   "dv_m_s": 1.4869476301744626,
+   "post_miss_km": 5.002219948756842,
+   "propellant_g": 179.1331706385191
+  },
+  {
+   "label": "24 h",
+   "warning_s": 86400.0,
+   "dv_m_s": 1.5204903699512917,
+   "post_miss_km": 5.026181168697337,
+   "propellant_g": 183.17265403952953
+  },
+  {
+   "label": "48 h",
+   "warning_s": 172800.0,
+   "dv_m_s": 0.8786280990366331,
+   "post_miss_km": 5.000284222144068,
+   "propellant_g": 105.8635977659761
+  },
+  {
+   "label": "72 h",
+   "warning_s": 259200.0,
+   "dv_m_s": 0.6588325385743785,
+   "post_miss_km": 5.00957270476094,
+   "propellant_g": 79.38504992732965
+  }
+ ],
+ "adr": [
+  {
+   "norad": 90101,
+   "name": "R/B UPPER STAGE",
+   "score": 0.7723356084806098,
+   "components": {
+    "altitude_congestion": 1.0,
+    "lifetime": 0.8271192693671914,
+    "mass_proxy": 0.5569716761534184,
+    "conjunction_exposure": 0.72,
+    "removal_cost": 0.676782795843252
+   },
+   "delta_v_m_s": 161.60860207837402,
+   "lifetime_years": 301.9408280028546
+  },
+  {
+   "norad": 90102,
+   "name": "DEFUNCT SAT",
+   "score": 0.7705173049865848,
+   "components": {
+    "altitude_congestion": 1.0,
+    "lifetime": 0.6982444411455436,
+    "mass_proxy": 0.37018134474712194,
+    "conjunction_exposure": 1.0,
+    "removal_cost": 0.7122143187203438
+   },
+   "delta_v_m_s": 143.8928406398281,
+   "lifetime_years": 123.37506577751526
+  },
+  {
+   "norad": 90103,
+   "name": "DEBRIS FRAGMENT",
+   "score": 0.5532862564456568,
+   "components": {
+    "altitude_congestion": 1.0,
+    "lifetime": 0.5885254246685382,
+    "mass_proxy": 0.010594649534969046,
+    "conjunction_exposure": 0.36,
+    "removal_cost": 0.7430816106997025
+   },
+   "delta_v_m_s": 128.45919465014876,
+   "lifetime_years": 57.28761348207612
+  },
+  {
+   "norad": 90105,
+   "name": "DEBRIS (HIGH)",
+   "score": 0.41380258960731464,
+   "components": {
+    "altitude_congestion": 0.0,
+    "lifetime": 1.0,
+    "mass_proxy": 0.12763625255165303,
+    "conjunction_exposure": 0.56,
+    "removal_cost": 0.5085022606465603
+   },
+   "delta_v_m_s": 245.74886967671983,
+   "lifetime_years": 26509.043872212922
+  },
+  {
+   "norad": 90104,
+   "name": "R/B (LOW)",
+   "score": 0.33670420300989545,
+   "components": {
+    "altitude_congestion": 0.0,
+    "lifetime": 0.1879511884080627,
+    "mass_proxy": 0.6020599913279624,
+    "conjunction_exposure": 0.24,
+    "removal_cost": 0.8713464470846031
+   },
+   "delta_v_m_s": 64.32677645769846,
+   "lifetime_years": 2.663140405920739
+  },
+  {
+   "norad": 90106,
+   "name": "DEFUNCT (GTO)",
+   "score": 0.27217697672960944,
+   "components": {
+    "altitude_congestion": 0.0,
+    "lifetime": 0.3751790594352273,
+    "mass_proxy": 0.3010299956639812,
+    "conjunction_exposure": 0.08,
+    "removal_cost": 0.8062344380651183
+   },
+   "delta_v_m_s": 96.88278096744085,
+   "lifetime_years": 12.35171883678084
+  }
+ ],
+ "monte_carlo": {
+  "sigma_0.1": {
+   "success_rate": 1.0,
+   "p05": 1.5481109908842416,
+   "p50": 1.687780094067839,
+   "p95": 1.855872299725908,
+   "worse_than_baseline": 0.0
+  },
+  "sigma_0.5": {
+   "success_rate": 0.96,
+   "p05": 1.0858521280350277,
+   "p50": 1.7794937374433757,
+   "p95": 2.4736894745924625,
+   "worse_than_baseline": 0.02
+  },
+  "sigma_2.0": {
+   "success_rate": 0.8266666666666667,
+   "p05": 0.5620367937763568,
+   "p50": 2.2865168616335563,
+   "p95": 5.0165105004111945,
+   "worse_than_baseline": 0.13333333333333333
+  }
+ }
+}
