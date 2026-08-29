@@ -1,4 +1,5 @@
 import type {
+  AdrPlan,
   CascadeResult,
   CascadeSpec,
   ConjunctionRecord,
@@ -165,6 +166,14 @@ export function ObjectPanel({
         <Row k="Class" v={object.subClasses.join(", ").replaceAll("_", " ")} />
       )}
       <Row k="Altitude" v={`${object.perigeeAltKm.toFixed(0)} – ${object.apogeeAltKm.toFixed(0)} km`} />
+      {/* At-epoch state comes from the engine, not from differencing the
+          position buffer in the browser. */}
+      {object.altitudeKm !== null && (
+        <Row k="Altitude at epoch" v={`${object.altitudeKm.toFixed(1)} km`} />
+      )}
+      {object.speedKmS !== null && (
+        <Row k="Speed at epoch" v={`${object.speedKmS.toFixed(3)} km/s`} />
+      )}
       <Row k="Inclination" v={`${object.inclinationDeg.toFixed(2)}°`} />
       <Row k="Eccentricity" v={object.eccentricity.toFixed(5)} />
       <Row k="Period" v={`${object.periodMin.toFixed(1)} min`} />
@@ -579,6 +588,71 @@ export function IntelligencePanel({ intel }: { intel: Intelligence }) {
       <Row k="Split" v={intel.split} />
 
       <details className="rejected">
+        <summary>
+          Against a physics-only baseline
+          {intel.beatsPhysicsBaseline ? " — learned model wins" : " — no gain"}
+        </summary>
+        {/* The ladder is the answer to "does the ML earn its place?". A learned
+            model that cannot beat a two-parameter power law in propagation
+            interval has no business being in the pipeline, so the comparison
+            ships with the result instead of living in a report. */}
+        <table className="ladder">
+          <thead>
+            <tr>
+              <th>model</th>
+              <th>MAE (dex)</th>
+              <th>R²</th>
+              <th>typical error</th>
+            </tr>
+          </thead>
+          <tbody>
+            {intel.ladder.map((m) => (
+              <tr key={m.name} className={m.isPhysicsOnly ? "phys" : undefined}>
+                <td>{m.name}</td>
+                <td>{m.maeLogDex.toFixed(4)}</td>
+                <td>{m.r2.toFixed(3)}</td>
+                <td>{m.medianFactorError.toFixed(2)}×</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {intel.improvementOverPhysicsPct !== null && (
+          <p className="note">
+            The learned model reduces mean absolute error by{" "}
+            <b>{intel.improvementOverPhysicsPct.toFixed(1)}%</b> against the
+            physics-only power law
+            {intel.ladder.find((m) => m.fittedExponent !== undefined) && (
+              <>
+                {" "}
+                (fitted growth exponent{" "}
+                {intel.ladder
+                  .find((m) => m.fittedExponent !== undefined)!
+                  .fittedExponent!.toFixed(3)}
+                , i.e. error ∝ dt<sup>n</sup>)
+              </>
+            )}
+            . Physics still determines every orbital state; the model predicts
+            only how much to distrust one.
+          </p>
+        )}
+        <Row
+          k="Test-fold coverage"
+          v={`${(intel.testCoverage.empirical * 100).toFixed(1)}% of ${
+            intel.testCoverage.nominal * 100
+          }%`}
+          tone={
+            intel.testCoverage.verdict === "calibrated" ? "#2fbf71" : "#ffc94d"
+          }
+        />
+        <Row k="Verdict" v={intel.testCoverage.verdict} />
+        <p className="note">
+          Coverage measured on the held-out test fold — data the model was
+          neither fitted nor calibrated on. An interval checked only on its own
+          calibration fold has not been checked.
+        </p>
+      </details>
+
+      <details className="rejected">
         <summary>What drives this prediction</summary>
         <p className="note">{intel.summary}</p>
         <ul>
@@ -731,6 +805,116 @@ export function CascadePanel({
       </details>
       <p className="note">{spec.disclaimer}</p>
       <p className="note dim">{cascade.propagator}</p>
+    </Panel>
+  );
+}
+
+/* ---------------------------------------------------------------- ADR panel */
+
+/**
+ * Active debris removal, from the Phase 5 prioritiser.
+ *
+ * Phase 5 built this and nothing surfaced it until now. Two things are stated
+ * on the panel rather than buried: the exposure figure is a BROAD-PHASE pair
+ * count, which is a necessary condition for an encounter and not a confirmed
+ * conjunction, and the transfer cost is one impulse from the vis-viva equation
+ * rather than a mission design.
+ */
+export function AdrPanel({
+  adr,
+  selectedIndex,
+  onSelect,
+}: {
+  adr: AdrPlan;
+  selectedIndex: number;
+  onSelect: (i: number) => void;
+}) {
+  const t = adr.targets[selectedIndex];
+
+  return (
+    <Panel
+      title="Debris removal"
+      tag={{ text: `${adr.targets.length} RANKED`, tone: "#5ad1ff" }}
+    >
+      <div className="options">
+        {adr.targets.slice(0, 5).map((d, i) => (
+          <button
+            key={d.noradId}
+            className={`option${i === selectedIndex ? " on" : ""}`}
+            onClick={() => onSelect(i)}
+          >
+            <span className="oname">
+              {d.name ?? `NORAD ${d.noradId}`}
+              {!d.feasible && <em className="pareto">infeasible</em>}
+            </span>
+            <span className="ometa">
+              score {d.score.toFixed(3)} &middot; {d.deltaVMs.toFixed(0)} m/s
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {t && (
+        <>
+          <div className="sep" />
+          <Row k="Target" v={String(t.noradId)} tone="#9aa4b2" />
+          <Row
+            k="Current orbit"
+            v={`${t.perigeeAltKm.toFixed(0)} – ${t.apogeeAltKm.toFixed(0)} km`}
+          />
+          <Row k="Disposal perigee" v={`${t.targetPerigeeKm.toFixed(0)} km`} />
+          <Row k="Strategy" v={t.method} />
+          <Row k="Delta-v" v={`${t.deltaVMs.toFixed(1)} m/s`} tone="#f2c14e" />
+          <Row k="Transfer time" v={`${t.transferHours.toFixed(2)} h`} />
+          <Row
+            k="Remaining lifetime"
+            v={
+              t.lifetimeYears >= 1000
+                ? `${(t.lifetimeYears / 1000).toFixed(1)}k yr`
+                : `${t.lifetimeYears.toFixed(0)} yr`
+            }
+            tone={t.lifetimeYears > 100 ? "#ff5a4d" : undefined}
+          />
+          <Row
+            k="Screening exposure"
+            v={`${t.screeningExposure.toLocaleString()} pairs`}
+          />
+          <div className="sep" />
+          {Object.entries(t.components).map(([k, v]) => (
+            <Row
+              key={k}
+              v={v.toFixed(3)}
+              k={`  ${k.replaceAll("_", " ")}`}
+            />
+          ))}
+          {t.notes.map((n) => (
+            <p className="note" key={n}>
+              {n}
+            </p>
+          ))}
+        </>
+      )}
+
+      <details className="rejected">
+        <summary>How this ranking was produced</summary>
+        <ul>
+          {Object.entries(adr.weights).map(([k, v]) => (
+            <li key={k}>
+              <b>{k.replaceAll("_", " ")}</b> — weight {(v * 100).toFixed(0)}%
+            </li>
+          ))}
+        </ul>
+        <p className="note">
+          {adr.candidatesConsidered.toLocaleString()} debris candidates.
+          Broad phase: {adr.screening.possiblePairs.toLocaleString()} possible
+          pairs &rarr; {adr.screening.afterShellFilter.toLocaleString()} after
+          the shell filter &rarr;{" "}
+          {adr.screening.afterOrbitPathFilter.toLocaleString()} after the
+          orbit-path filter, in {adr.screening.seconds.toFixed(2)} s.
+        </p>
+        <p className="note">{adr.exposureBasis}</p>
+      </details>
+      <p className="note">{adr.disclaimer}</p>
     </Panel>
   );
 }

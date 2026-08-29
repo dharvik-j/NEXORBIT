@@ -35,7 +35,43 @@ export interface Manifest {
   cascadeResult: CascadeResult;
   /** Phase 7: Phase 2/3 calibrated uncertainty and explanation for this encounter. */
   intelligence: Intelligence;
+  /** Phase 5 debris-removal prioritisation, surfaced in the final integration. */
+  adr: AdrPlan;
   notes: string;
+}
+
+export interface AdrPlan {
+  targets: AdrTarget[];
+  candidatesConsidered: number;
+  weights: Record<string, number>;
+  /** How `screeningExposure` was obtained, and what it is not. */
+  exposureBasis: string;
+  screening: {
+    objects: number;
+    possiblePairs: number;
+    afterShellFilter: number;
+    afterOrbitPathFilter: number;
+    seconds: number;
+  };
+  disclaimer: string;
+}
+
+export interface AdrTarget {
+  noradId: number;
+  name: string | null;
+  score: number;
+  components: Record<string, number>;
+  perigeeAltKm: number;
+  apogeeAltKm: number;
+  targetPerigeeKm: number;
+  deltaVMs: number;
+  transferHours: number;
+  method: string;
+  feasible: boolean;
+  lifetimeYears: number;
+  /** Pairs surviving the Phase 4 broad phase — NOT confirmed conjunctions. */
+  screeningExposure: number;
+  notes: string[];
 }
 
 export interface LaunchSpec {
@@ -103,8 +139,34 @@ export interface Intelligence {
   marginRatio: number | null;
   globalImportance: { feature: string; deltaMae: number; sd: number }[];
   localContributions: { feature: string; contributionDex: number }[];
+  /** Model ladder on the held-out test fold, worst first. */
+  ladder: LadderEntry[];
+  /** True only if the learned model beat the physics-only power law. */
+  beatsPhysicsBaseline: boolean;
+  improvementOverPhysicsPct: number | null;
+  /** Coverage on the TEST fold — neither fitted nor calibrated on. */
+  testCoverage: {
+    nominal: number;
+    empirical: number;
+    gap: number;
+    n: number;
+    medianWidthDex: number;
+    verdict: string;
+  };
   summary: string;
   caveat: string;
+}
+
+export interface LadderEntry {
+  name: string;
+  maeLogDex: number;
+  r2: number;
+  spearman: number;
+  /** 10 ** median|error| — "typically wrong by this factor". */
+  medianFactorError: number;
+  isPhysicsOnly: boolean;
+  /** Only on the physics baseline: fitted growth exponent, error ∝ dt**n. */
+  fittedExponent?: number;
 }
 
 export interface UncertaintyInterval {
@@ -142,6 +204,10 @@ export interface SpaceObjectRecord {
   subClasses: string[];
   perigeeAltKm: number;
   apogeeAltKm: number;
+  /** Altitude at the scenario epoch, from the engine. Null if propagation failed. */
+  altitudeKm: number | null;
+  /** Speed at the scenario epoch, from the engine. Never derived in the browser. */
+  speedKmS: number | null;
   inclinationDeg: number;
   eccentricity: number;
   periodMin: number;

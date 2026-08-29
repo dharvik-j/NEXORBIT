@@ -9,6 +9,7 @@ import { DEFAULT_FILTERS, Filters } from "./scene/Objects";
 import { Scene, SceneToggles } from "./scene/Scene";
 import { makeStateBuffer } from "./sim/interpolate";
 import {
+  AdrPanel,
   CascadePanel,
   Controls,
   DivergencePanel,
@@ -52,6 +53,7 @@ export default function App() {
   const [mitIndex, setMitIndex] = useState(0);
   const [applied, setApplied] = useState(false);
   const [focusDemo, setFocusDemo] = useState(false);
+  const [adrIndex, setAdrIndex] = useState(0);
 
   useEffect(() => {
     loadScenarioWithSource()
@@ -246,6 +248,11 @@ export default function App() {
           cascade={bundle.manifest.cascadeResult}
           spec={bundle.manifest.cascade}
           tS={uiTime}
+        />
+        <AdrPanel
+          adr={bundle.manifest.adr}
+          selectedIndex={adrIndex}
+          onSelect={setAdrIndex}
         />
       </aside>
 

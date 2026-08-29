@@ -200,3 +200,16 @@ aside::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 3px; }
 .toggles .search {
   min-width: 190px; padding: 4px 9px; font-family: var(--mono); font-size: 11px;
 }
+
+/* Model ladder. A table because the point is a COMPARISON: the physics-only
+   row has to sit next to the learned row for the number to mean anything. */
+.ladder { width: 100%; border-collapse: collapse; margin: 7px 0; font-size: 10.5px; }
+.ladder th {
+  text-align: right; color: var(--dim); font-weight: 500; padding: 2px 4px;
+  border-bottom: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.ladder th:first-child, .ladder td:first-child { text-align: left; }
+.ladder td { text-align: right; padding: 3px 4px; font-family: var(--mono); }
+.ladder tbody tr:last-child td { color: var(--green); }
+.ladder tbody tr.phys td { color: var(--cyan); }

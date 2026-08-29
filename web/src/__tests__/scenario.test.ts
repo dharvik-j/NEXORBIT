@@ -536,3 +536,91 @@ describe("intelligence", () => {
     for (const f of i.globalImportance) expect(Number.isFinite(f.deltaMae)).toBe(true);
   });
 });
+
+/* ------------------------ final integration: ADR and the physics comparison */
+describe("debris removal (ADR)", () => {
+  const adr = manifest.adr;
+
+  it("ships ranked targets with a transfer cost, not a placeholder", () => {
+    expect(adr.targets.length).toBeGreaterThan(0);
+    expect(adr.candidatesConsidered).toBeGreaterThan(adr.targets.length);
+    for (const t of adr.targets) {
+      expect(t.apogeeAltKm).toBeGreaterThanOrEqual(t.perigeeAltKm);
+      expect(t.deltaVMs).toBeGreaterThanOrEqual(0);
+      expect(t.method.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("the score is reproducible from the components the panel displays", () => {
+    for (const t of adr.targets) {
+      const recomputed = Object.entries(t.components).reduce(
+        (acc, [k, v]) => acc + adr.weights[k] * v,
+        0,
+      );
+      expect(recomputed).toBeCloseTo(t.score, 3);
+    }
+  });
+
+  it("calls its exposure figure a broad-phase count, not a conjunction count", () => {
+    expect(adr.exposureBasis).toMatch(/NOT a confirmed/);
+    expect(adr.screening.afterOrbitPathFilter).toBeLessThanOrEqual(
+      adr.screening.afterShellFilter,
+    );
+  });
+
+  it("does not present a single impulse as a mission design", () => {
+    expect(adr.disclaimer).toMatch(/not a mission design/i);
+  });
+});
+
+describe("ML versus physics-only baseline", () => {
+  const i = manifest.intelligence;
+
+  it("carries a ladder including a physics-only competitor", () => {
+    expect(i.ladder.length).toBeGreaterThanOrEqual(3);
+    expect(i.ladder.some((m) => m.isPhysicsOnly)).toBe(true);
+  });
+
+  it("the learned model beats the physics-only baseline", () => {
+    const phys = i.ladder.find((m) => m.isPhysicsOnly)!;
+    const learned = i.ladder[i.ladder.length - 1];
+    expect(learned.maeLogDex).toBeLessThan(phys.maeLogDex);
+    expect(i.beatsPhysicsBaseline).toBe(true);
+  });
+
+  it("the headline improvement matches the ladder it is derived from", () => {
+    const phys = i.ladder.find((m) => m.isPhysicsOnly)!;
+    const learned = i.ladder[i.ladder.length - 1];
+    const expected =
+      (100 * (phys.maeLogDex - learned.maeLogDex)) / phys.maeLogDex;
+    expect(i.improvementOverPhysicsPct).toBeCloseTo(expected, 1);
+  });
+
+  it("reports coverage on the held-out test fold", () => {
+    expect(i.testCoverage.n).toBeGreaterThan(0);
+    expect(i.testCoverage.gap).toBeCloseTo(
+      i.testCoverage.empirical - i.testCoverage.nominal,
+      6,
+    );
+  });
+});
+
+describe("object state at epoch", () => {
+  it("comes from the engine rather than being derived in the browser", () => {
+    const withState = objects.filter((o) => o.speedKmS !== null);
+    expect(withState.length).toBeGreaterThan(objects.length * 0.9);
+    for (const o of withState) {
+      expect(o.speedKmS!).toBeGreaterThan(0.5);
+      expect(o.speedKmS!).toBeLessThan(12);
+      expect(o.altitudeKm!).toBeGreaterThan(-50);
+    }
+  });
+
+  it("the demo satellite's speed is consistent with its own orbit", () => {
+    const demo = objects.find((o) => o.noradId === manifest.demoSatelliteId)!;
+    // Circular-orbit speed at its mean altitude, sqrt(mu/r). This is a CHECK,
+    // not a computation the app relies on: the shipped value came from SGP4.
+    const r = manifest.earthRadiusKm + (demo.perigeeAltKm + demo.apogeeAltKm) / 2;
+    expect(demo.speedKmS!).toBeCloseTo(Math.sqrt(398600.4418 / r), 1);
+  });
+});
