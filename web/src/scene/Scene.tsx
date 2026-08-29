@@ -1,0 +1,308 @@
+import { useEffect, useMemo, useRef } from "react";
+import { OrbitControls } from "@react-three/drei";
+import { useFrame, useThree } from "@react-three/fiber";
+import * as THREE from "three";
+
+import type { ScenarioBundle } from "../data/types";
+import { fillPositions, StateBuffer } from "../sim/interpolate";
+import { Earth, Starfield } from "./Earth";
+import { Filters, TrackedObjects } from "./Objects";
+import { ConjunctionMarker, Fragments, Trajectory } from "./Trajectories";
+
+export interface SceneToggles {
+  nominal: boolean;
+  perturbed: boolean;
+  mitigation: boolean;
+  threatOrbit: boolean;
+  cascade: boolean;
+  conjunction: boolean;
+}
+
+interface Props {
+  bundle: ScenarioBundle;
+  buffer: StateBuffer;
+  timeRef: React.MutableRefObject<number>;
+  filters: Filters;
+  toggles: SceneToggles;
+  selected: number | null;
+  onSelect: (n: number | null) => void;
+  onVisibleCount: (n: number) => void;
+  onFps: (fps: number) => void;
+  focusDemo: boolean;
+}
+
+/** Sun direction. Fixed for the scenario window — a lighting cue, not ephemeris. */
+const SUN_DIR = new THREE.Vector3(1, 0.28, 0.55).normalize();
+
+export function Scene({
+  bundle,
+  buffer,
+  timeRef,
+  filters,
+  toggles,
+  selected,
+  onSelect,
+  onVisibleCount,
+  onFps,
+  focusDemo,
+}: Props) {
+  const traj = useMemo(() => {
+    const by = (k: string) => bundle.trajectories.find((t) => t.kind === k);
+    return {
+      nominal: by("nominal"),
+      perturbed: by("perturbed"),
+      mitigation: by("mitigation"),
+      threat: by("threat"),
+    };
+  }, [bundle.trajectories]);
+
+  const event = bundle.events[0];
+
+  return (
+    <>
+      <color attach="background" args={["#04060b"]} />
+      <ambientLight intensity={0.35} />
+      <directionalLight position={SUN_DIR.clone().multiplyScalar(20)} intensity={1.4} />
+
+      <Starfield />
+      <Earth sunDir={SUN_DIR} />
+
+      <TrackedObjects
+        bundle={bundle}
+        buffer={buffer}
+        timeRef={timeRef}
+        filters={filters}
+        selected={selected}
+        onSelect={onSelect}
+        onVisibleCount={onVisibleCount}
+      />
+
+      {traj.threat && (
+        <Trajectory record={traj.threat} visible={toggles.threatOrbit} />
+      )}
+      {traj.nominal && (
+        <Trajectory record={traj.nominal} visible={toggles.nominal} glow />
+      )}
+      {traj.perturbed && (
+        <Trajectory record={traj.perturbed} visible={toggles.perturbed} />
+      )}
+      {traj.mitigation && (
+        <Trajectory record={traj.mitigation} visible={toggles.mitigation} glow />
+      )}
+
+      {event && (
+        <ConjunctionMarker
+          event={event}
+          active={toggles.conjunction}
+          timeRef={timeRef}
+        />
+      )}
+      {event && (
+        <Fragments
+          originKm={bundle.manifest.cascade.originKm}
+          velocities={bundle.manifest.cascade.velocitiesKmS}
+          startS={event.tcaS}
+          timeRef={timeRef}
+          active={toggles.cascade}
+        />
+      )}
+
+      <CameraRig bundle={bundle} buffer={buffer} timeRef={timeRef} follow={focusDemo} />
+      <FpsMeter onFps={onFps} />
+      <PerfProbe buffer={buffer} objectCount={bundle.objects.length} />
+      <OrbitControls
+        enablePan
+        enableDamping
+        dampingFactor={0.06}
+        minDistance={1.25}
+        maxDistance={30}
+        rotateSpeed={0.5}
+        zoomSpeed={0.8}
+      />
+    </>
+  );
+}
+
+/** Eases the camera toward the demo satellite when focus is requested. */
+function CameraRig({
+  bundle,
+  buffer,
+  timeRef,
+  follow,
+}: {
+  bundle: ScenarioBundle;
+  buffer: StateBuffer;
+  timeRef: React.MutableRefObject<number>;
+  follow: boolean;
+}) {
+  const { camera } = useThree();
+  const idx = useMemo(
+    () =>
+      bundle.objects.findIndex(
+        (o) => o.noradId === bundle.manifest.demoSatelliteId,
+      ),
+    [bundle],
+  );
+  const tmp = useRef(new THREE.Vector3());
+
+  useFrame((_, dt) => {
+    if (!follow || idx < 0) return;
+    const f = Math.min(timeRef.current / buffer.stepS, buffer.epochCount - 1);
+    const i0 = Math.floor(f);
+    const b = (idx * buffer.epochCount + i0) * 3;
+    const s = 1 / 6378.137;
+    tmp.current.set(
+      buffer.data[b] * s,
+      buffer.data[b + 2] * s,
+      -buffer.data[b + 1] * s,
+    );
+    const want = tmp.current.clone().normalize().multiplyScalar(3.1);
+    camera.position.lerp(want, Math.min(dt * 0.9, 1));
+    camera.lookAt(0, 0, 0);
+  });
+  return null;
+}
+
+/**
+ * Frame-rate sampler and ADAPTIVE RESOLUTION.
+ *
+ * Reports at 2 Hz so the HUD never re-renders per frame, and degrades
+ * gracefully rather than pretending a target is met: if the measured rate sits
+ * below the floor the render scale steps down, and it steps back up when there
+ * is headroom. On the integrated GPU this was developed against, the cost is
+ * dominated by fill rate, so pixels are the right lever.
+ *
+ * Also records a rolling summary on `window.__noackPerf` so the frame rate can
+ * be measured from outside the page without a profiler attached.
+ */
+function FpsMeter({ onFps }: { onFps: (n: number) => void }) {
+  const frames = useRef(0);
+  const acc = useRef(0);
+  const scale = useRef(1.0);
+  const samples = useRef<number[]>([]);
+  const { gl, scene, camera } = useThree();
+
+  useFrame((_, dt) => {
+    frames.current += 1;
+    acc.current += dt;
+    if (acc.current < 0.5) return;
+
+    const fps = frames.current / acc.current;
+    frames.current = 0;
+    acc.current = 0;
+
+    // A hidden tab has requestAnimationFrame throttled to about 1 Hz, so a rate
+    // measured then says nothing about rendering cost. Such samples are
+    // discarded, and crucially the render scale is NOT degraded because of them.
+    const trustworthy = !document.hidden;
+    if (trustworthy) {
+      onFps(fps);
+      samples.current.push(fps);
+      if (samples.current.length > 200) samples.current.shift();
+    }
+
+    const arr = [...samples.current].sort((a, b) => a - b);
+    (window as unknown as { __noackPerf: unknown }).__noackPerf = {
+      last: trustworthy ? +fps.toFixed(1) : null,
+      median: arr.length ? +arr[Math.floor(arr.length / 2)].toFixed(1) : null,
+      p05: arr.length ? +arr[Math.floor(arr.length * 0.05)].toFixed(1) : null,
+      max: arr.length ? +arr[arr.length - 1].toFixed(1) : null,
+      samples: arr.length,
+      renderScale: +scale.current.toFixed(2),
+      drawCalls: gl.info.render.calls,
+      triangles: gl.info.render.triangles,
+      points: gl.info.render.points,
+      /**
+       * Synchronous render benchmark, independent of requestAnimationFrame.
+       * Renders n frames back to back and blocks on the GPU, so it reports real
+       * frame cost even when the pane is hidden and rAF is throttled. This is
+       * the only frame-rate figure that can be trusted in this environment.
+       */
+      bench: (n = 90) => {
+        gl.render(scene, camera);
+        const t0 = performance.now();
+        for (let i = 0; i < n; i++) gl.render(scene, camera);
+        (gl.getContext() as WebGL2RenderingContext).finish();
+        const ms = (performance.now() - t0) / n;
+        return {
+          msPerFrame: +ms.toFixed(3),
+          impliedFps: +(1000 / ms).toFixed(1),
+          frames: n,
+          pixelRatio: gl.getPixelRatio(),
+          drawCalls: gl.info.render.calls,
+        };
+      },
+    };
+
+    if (!trustworthy) return;
+    const base = Math.min(window.devicePixelRatio, 1.5);
+    if (fps < 30 && scale.current > 0.62) {
+      scale.current = Math.max(scale.current - 0.18, 0.6);
+      gl.setPixelRatio(base * scale.current);
+    } else if (fps > 56 && scale.current < 1.0) {
+      scale.current = Math.min(scale.current + 0.12, 1.0);
+      gl.setPixelRatio(base * scale.current);
+    }
+  });
+  return null;
+}
+
+
+/**
+ * Publishes a synchronous render benchmark on `window.__noackBench`.
+ *
+ * Mounted through an effect rather than the render loop on purpose: a hidden
+ * browser pane stops requestAnimationFrame entirely, so anything registered via
+ * useFrame never runs and never publishes. This benchmark drives the renderer
+ * directly and blocks on the GPU, so it reports true frame cost regardless of
+ * pane visibility — the only frame-rate figure that is trustworthy here.
+ */
+function PerfProbe({
+  buffer,
+  objectCount,
+}: {
+  buffer: StateBuffer;
+  objectCount: number;
+}) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    (window as unknown as { __noackBench: unknown }).__noackBench = (n = 90) => {
+      gl.render(scene, camera);                       // warm caches
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) gl.render(scene, camera);
+      (gl.getContext() as WebGL2RenderingContext).finish();
+      const ms = (performance.now() - t0) / n;
+      const size = gl.getDrawingBufferSize(new THREE.Vector2());
+      return {
+        msPerFrame: +ms.toFixed(3),
+        impliedFps: +(1000 / ms).toFixed(1),
+        frames: n,
+        pixelRatio: gl.getPixelRatio(),
+        buffer: [size.x, size.y],
+        pixels: size.x * size.y,
+        drawCalls: gl.info.render.calls,
+        triangles: gl.info.render.triangles,
+        points: gl.info.render.points,
+      };
+    };
+    // CPU side: the per-frame state update for every tracked object.
+    (window as unknown as { __noackCpuBench: unknown }).__noackCpuBench = (
+      n = 400,
+    ) => {
+      const target = new Float32Array(objectCount * 3);
+      fillPositions(buffer, 0, target);              // warm
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) {
+        fillPositions(buffer, (i / n) * buffer.epochCount * buffer.stepS, target);
+      }
+      const ms = (performance.now() - t0) / n;
+      return {
+        objects: objectCount,
+        msPerUpdate: +ms.toFixed(4),
+        updatesPerSecond: Math.round(1000 / ms),
+        nsPerObject: +((ms * 1e6) / objectCount).toFixed(1),
+      };
+    };
+  }, [gl, scene, camera, buffer, objectCount]);
+  return null;
+}

@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Canvas } from "@react-three/fiber";
+
+import { loadScenario, separationKm } from "./data/loader";
+import type { ScenarioBundle } from "./data/types";
+import { DEFAULT_FILTERS, Filters } from "./scene/Objects";
+import { Scene, SceneToggles } from "./scene/Scene";
+import { makeStateBuffer } from "./sim/interpolate";
+import {
+  Controls,
+  DivergencePanel,
+  MitigationPanel,
+  ObjectPanel,
+  StatusBar,
+  ThreatPanel,
+} from "./ui/Panels";
+
+const DEFAULT_TOGGLES: SceneToggles = {
+  nominal: true,
+  perturbed: false,
+  mitigation: false,
+  threatOrbit: true,
+  conjunction: true,
+  cascade: false,
+};
+
+export default function App() {
+  const [bundle, setBundle] = useState<ScenarioBundle | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // The scenario clock lives in a ref so the render loop never triggers React.
+  const timeRef = useRef(0);
+  const [uiTime, setUiTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(60);
+
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [toggles, setToggles] = useState<SceneToggles>(DEFAULT_TOGGLES);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [visibleCount, setVisibleCount] = useState(0);
+  const [fps, setFps] = useState(0);
+  const [mitIndex, setMitIndex] = useState(0);
+  const [applied, setApplied] = useState(false);
+  const [focusDemo, setFocusDemo] = useState(false);
+
+  useEffect(() => {
+    loadScenario()
+      .then((b) => {
+        setBundle(b);
+        setSelected(b.manifest.demoSatelliteId);
+        const first = b.mitigation.findIndex((o) => o.viable && o.deltaVMs > 0);
+        setMitIndex(first >= 0 ? first : 0);
+      })
+      .catch((e) => setError(String(e)));
+  }, []);
+
+  const buffer = useMemo(
+    () =>
+      bundle
+        ? makeStateBuffer(
+            bundle.states,
+            bundle.manifest.objectCount,
+            bundle.manifest.epochCount,
+            bundle.manifest.epochStepS,
+          )
+        : null,
+    [bundle],
+  );
+
+  const duration = bundle?.manifest.durationS ?? 0;
+
+  // Clock: advances the ref every animation frame, mirrors to React at 10 Hz.
+  useEffect(() => {
+    if (!bundle) return;
+    let raf = 0;
+    let last = performance.now();
+    let mirrored = 0;
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      if (playing) {
+        timeRef.current = Math.min(timeRef.current + dt * speed, duration);
+        if (timeRef.current >= duration) setPlaying(false);
+      }
+      if (now - mirrored > 100) {
+        mirrored = now;
+        setUiTime(timeRef.current);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [bundle, playing, speed, duration]);
+
+  const seek = useCallback((t: number) => {
+    timeRef.current = t;
+    setUiTime(t);
+  }, []);
+
+  const reset = useCallback(() => {
+    seek(0);
+    setPlaying(false);
+    setToggles(DEFAULT_TOGGLES);
+    setApplied(false);
+    setFocusDemo(false);
+  }, [seek]);
+
+  const applyMitigation = useCallback(() => {
+    setApplied(true);
+    setToggles((t) => ({ ...t, mitigation: true, perturbed: true }));
+  }, []);
+
+  if (error) {
+    return (
+      <div className="boot error">
+        <h1>NOACK</h1>
+        <p>Could not load the scenario bundle.</p>
+        <pre>{error}</pre>
+        <p className="hint">
+          Run <code>python experiments/phase6/build_scenario.py</code> to generate
+          it.
+        </p>
+      </div>
+    );
+  }
+
+  if (!bundle || !buffer) {
+    return (
+      <div className="boot">
+        <h1>NOACK</h1>
+        <p>Loading orbital scenario…</p>
+      </div>
+    );
+  }
+
+  const event = bundle.events[0];
+  const selectedObject =
+    bundle.objects.find((o) => o.noradId === selected) ?? null;
+  const isDemo = selected === bundle.manifest.demoSatelliteId;
+  const threatActive = event ? uiTime < event.tcaS : false;
+
+  const nominalT = bundle.trajectories.find((t) => t.kind === "nominal");
+  const perturbedT = bundle.trajectories.find((t) => t.kind === "perturbed");
+  const mitigationT = bundle.trajectories.find((t) => t.kind === "mitigation");
+  const divPerturbed =
+    nominalT && perturbedT ? separationKm(nominalT, perturbedT, uiTime) : null;
+  const divMitigation =
+    nominalT && mitigationT ? separationKm(nominalT, mitigationT, uiTime) : null;
+
+  return (
+    <div className="app">
+      <Canvas
+        camera={{ position: [0, 1.6, 4.2], fov: 42, near: 0.01, far: 400 }}
+        // Antialiasing costs multisampled fill on every pixel, and this scene
+        // is fill-bound on integrated graphics. The atmosphere shell already
+        // softens the Earth limb, which is the only edge that would benefit.
+        dpr={1}
+        gl={{ antialias: false, powerPreference: "high-performance" }}
+      >
+        <Scene
+          bundle={bundle}
+          buffer={buffer}
+          timeRef={timeRef}
+          filters={filters}
+          toggles={toggles}
+          selected={selected}
+          onSelect={setSelected}
+          onVisibleCount={setVisibleCount}
+          onFps={setFps}
+          focusDemo={focusDemo}
+        />
+      </Canvas>
+
+      <StatusBar
+        manifest={bundle.manifest}
+        tS={uiTime}
+        speed={speed}
+        playing={playing}
+        tracked={bundle.objects.length}
+        visible={visibleCount}
+        threats={threatActive ? 1 : 0}
+        fps={fps}
+      />
+
+      <aside className="left">
+        <ObjectPanel object={selectedObject} isDemo={isDemo} />
+        <div className="provenance">
+          <b>Data provenance</b>
+          <span>{bundle.manifest.catalogueSource}</span>
+          <span>{bundle.manifest.propagator}</span>
+          <span>
+            {bundle.manifest.objectCount.toLocaleString()} objects ×{" "}
+            {bundle.manifest.epochCount} epochs, {bundle.manifest.frame}
+          </span>
+          <span className="dim">{bundle.manifest.notes}</span>
+        </div>
+      </aside>
+
+      <aside className="right">
+        <ThreatPanel
+          event={event}
+          tS={uiTime}
+          uncertaintyKm={null}
+        />
+        <DivergencePanel
+          perturbedKm={divPerturbed}
+          mitigationKm={divMitigation}
+          missDistanceKm={event ? event.missDistanceKm : null}
+        />
+        <MitigationPanel
+          options={bundle.mitigation}
+          selectedIndex={mitIndex}
+          onSelect={setMitIndex}
+          onApply={applyMitigation}
+          applied={applied}
+        />
+      </aside>
+
+      <Controls
+        playing={playing}
+        onPlay={() => setPlaying((p) => !p)}
+        speed={speed}
+        onSpeed={setSpeed}
+        onReset={reset}
+        tS={uiTime}
+        duration={duration}
+        onSeek={seek}
+        toggles={toggles}
+        onToggle={(k) => setToggles((t) => ({ ...t, [k]: !t[k] }))}
+        filters={filters}
+        onFilter={(f) => setFilters((p) => ({ ...p, ...f }))}
+        timeline={bundle.timeline}
+        onJump={seek}
+        focusDemo={focusDemo}
+        onFocus={() => setFocusDemo((f) => !f)}
+      />
+    </div>
+  );
+}
