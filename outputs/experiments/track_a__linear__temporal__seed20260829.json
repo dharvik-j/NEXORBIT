@@ -1,0 +1,43 @@
+{
+  "experiment_id": "track_a__linear__temporal__seed20260829",
+  "task": "track_a_propagation_residual",
+  "model_type": "linear",
+  "dataset_version": "ds1",
+  "feature_version": "fv1",
+  "split_kind": "temporal",
+  "seed": 20260829,
+  "hyperparameters": {
+    "copy_X": true,
+    "fit_intercept": true,
+    "n_jobs": null,
+    "positive": false,
+    "tol": 1e-06
+  },
+  "metrics": {
+    "n": 5386,
+    "mae_log": 0.5342348573205817,
+    "rmse_log": 0.6924673246406826,
+    "median_abs_log": 0.4442281455728364,
+    "r2_log": 0.5257539675740865,
+    "factor_error_median": 2.7811739031262683,
+    "factor_error_p90": 11.234504361200592,
+    "mae_km": 7.823508343945116,
+    "median_abs_km": 0.4033292610320862,
+    "spearman": 0.7421286349288361
+  },
+  "n_train": 17504,
+  "n_test": 5386,
+  "train_seconds": 0.005648099999234546,
+  "inference_seconds": 0.0002625999986776151,
+  "notes": "TLE-to-TLE consistency residual; target log10(km).",
+  "artifact": null,
+  "git_commit": "aed100684dcfa70ea5be88a8b67312eb650cf346",
+  "libraries": {
+    "python": "3.11.9",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.9.0",
+    "sgp4": "2.27"
+  },
+  "platform": "Windows-10-10.0.26200-SP0",
+  "created_utc": "2026-08-29T09:57:10+00:00"
+}

@@ -1,0 +1,54 @@
+{
+  "experiment_id": "track_b__isolation_forest__unsupervised__seed20260829",
+  "task": "track_b_anomaly_detection",
+  "model_type": "isolation_forest",
+  "dataset_version": "ds1-deltas",
+  "feature_version": "fv1-deltas",
+  "split_kind": "unsupervised_full",
+  "seed": 20260829,
+  "hyperparameters": {
+    "n_estimators": 300,
+    "contamination": 0.02
+  },
+  "metrics": {
+    "isolation": {
+      "base_rate": 0.0209369663672136,
+      "precision@50": 0.34,
+      "lift@50": 16.23921985815603,
+      "precision@100": 0.44,
+      "lift@100": 21.0154609929078,
+      "precision@500": 0.504,
+      "lift@500": 24.072255319148937,
+      "precision@1000": 0.458,
+      "lift@1000": 21.87518439716312
+    },
+    "statistical": {
+      "base_rate": 0.0209369663672136,
+      "precision@50": 1.0,
+      "lift@50": 47.762411347517734,
+      "precision@100": 1.0,
+      "lift@100": 47.762411347517734,
+      "precision@500": 0.962,
+      "lift@500": 45.947439716312054,
+      "precision@1000": 0.556,
+      "lift@1000": 26.555900709219863
+    },
+    "physics_flag_rate": 0.0209369663672136,
+    "n_samples": 26938
+  },
+  "n_train": 26938,
+  "n_test": 26938,
+  "train_seconds": 2.6100697000001674,
+  "inference_seconds": 0.30026189999989583,
+  "notes": "Weak label is physics-derived (\u0394a rise), not ground truth. Precision@k measures agreement, not accuracy.",
+  "artifact": null,
+  "git_commit": "aed100684dcfa70ea5be88a8b67312eb650cf346",
+  "libraries": {
+    "python": "3.11.9",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.9.0",
+    "sgp4": "2.27"
+  },
+  "platform": "Windows-10-10.0.26200-SP0",
+  "created_utc": "2026-08-29T10:01:07+00:00"
+}
