@@ -1,0 +1,91 @@
+
+==============================================================================
+PHASE 4 — REAL ORBITAL INTELLIGENCE PIPELINE
+==============================================================================
+
+==============================================================================
+STEP 1 — LIVE CATALOGUE INGESTION
+==============================================================================
+  SATCAT: 70,472 rows (live)
+  groups fetched: 14/14 in 68.8s
+  ingested 31,845 objects, rejected 0
+  SATCAT matched 31,845, missing 0
+  by type: PAYLOAD 29,175, DEBRIS 2,650, ROCKET_BODY 12, UNKNOWN 8
+  by freshness: FRESH 30,993, AGING 610, STALE 242
+  rejections: duplicate_object 12,704
+  after de-duplication: 19,141 distinct objects
+
+==============================================================================
+STEP 3 — ORBITAL REGIME CLASSIFICATION
+==============================================================================
+  regime            n
+  LEO          17,898
+  GEO             552
+  HEO             469
+  MEO             210
+  OTHER            12
+
+  sub-class                       n
+  POLAR                       6,676
+  SUN_SYNCHRONOUS_LIKE        5,391
+  DECAYING                      527
+  HIGHLY_ECCENTRIC              480
+
+  major-object check (position always derived, never stored):
+     25544 ISS (ZARYA)              LEO   alt   416.4-  423.3 km  inc  51.6  PAYLOAD     FRESH
+     20580 HST                      LEO   alt   470.2-  472.5 km  inc  28.5  PAYLOAD     FRESH
+     48274 CSS (TIANHE)             LEO   alt   388.2-  390.7 km  inc  41.5  PAYLOAD     FRESH
+     43013 NOAA 20 (JPSS-1)         LEO   alt   825.6-  828.4 km  inc  98.8  PAYLOAD     FRESH
+
+==============================================================================
+STEP 2 — PHASE 3 CALIBRATED ML
+==============================================================================
+  gradient boosting + normalised conformal
+  trained on 13,029 pairs, calibrated on 6,819 held-out pairs
+
+==============================================================================
+STEP 4 — CONJUNCTION SCREENING
+==============================================================================
+
+  objects 19,141 | coarse 720 epochs @ 10s, radius 83.0 km
+  pairs 183,179,370 -> candidates 469,473 (99.7437% rejected, 390x) -> refined 469,473 -> events 2,620
+  propagate 3.9s  index 106.6s  refine 8297.5s  ml 393.1s  total 8801.1s  peak 362 MB  invalid states 321,120
+
+==============================================================================
+STEP 5 — THREAT PRIORITISATION
+==============================================================================
+
+  2,620 events ranked
+
+    # objects           miss km    v_rel   unc km      risk  regimes
+    1  42837/60200       1.317   14.750     9.18   0.77031  LEO/LEO
+    2  59404/66669       2.972   14.045    20.45   0.67753  LEO/LEO
+    3  59766/63217       2.263   14.610     8.34   0.65180  LEO/LEO
+    4  63247/66837       3.201   13.502    17.39   0.63546  LEO/LEO
+    5  64303/65227       0.722   15.036     1.45   0.61450  LEO/LEO
+    6  61661/67883       1.991   14.660     5.76   0.61130  LEO/LEO
+    7  57622/61930       0.703   10.294    46.55   0.60909  LEO/LEO
+    8  60101/68098       0.273   11.041     1.88   0.59777  LEO/LEO
+    9  43160/59261       2.613   14.606     6.24   0.58832  LEO/LEO
+   10  53267/68710       2.742   12.226    16.10   0.57976  LEO/LEO
+   11  59404/67448       1.176   10.248    20.48   0.57534  LEO/LEO
+   12  59536/62110       0.659    9.702    36.20   0.57462  LEO/LEO
+
+  WHY the top event ranks first:
+    screening_risk 0.7703 = consequence 1.00, freshness 0.98, proximity 0.95, energy 0.95, uncertainty 0.87
+    42837/60200 @ 2026-08-29 14:43:07 | miss 1.317 km | v_rel 14.750 km/s | unc 9.18 km | risk 0.770
+    a: LEMUR-2-GREENBERG (PAYLOAD, FRESH, age 0.54 d)
+    b: STARLINK-32002 (PAYLOAD, FRESH, age 0.31 d)
+    encounter angle 150.3 deg, TCA refined in 16 evaluations from a 10.000 s coarse step
+
+  miss distance km : p5 1.019 p50 3.643 p95 4.896
+  rel velocity km/s: p5 0.877 p50 10.452 p95 14.750
+  ML uncertainty km: p5 0.051 p50 0.891 p95 3.157
+
+  NOTE: median predicted propagation uncertainty (0.89 km) versus median miss distance (3.64 km) — this ratio is exactly why the output is called screening risk, not collision probability.
+
+  serialised top 500 events -> conjunction_events.json
+
+==============================================================================
+PHASE 4 PIPELINE COMPLETE
+==============================================================================

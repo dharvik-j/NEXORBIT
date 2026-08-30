@@ -1,0 +1,90 @@
+==============================================================================
+NOACK PHASE 1 / STEP 13 — PERFORMANCE PROFILE
+==============================================================================
+
+[1] CATALOGUE I/O
+------------------------------------------------------------------------------
+  file size                 :       8.46 MB
+  lines                     :    119,114
+  TLE records               :     59,557
+  read time                 :       55.3 ms
+  throughput                :      152.9 MB/s
+
+[2] TLE PARSING  (Satrec.twoline2rv)
+------------------------------------------------------------------------------
+  Satrec objects built      :     59,557
+  parse time                :       0.33 s
+  rate                      :    179,351 TLE/s
+  per record                :        5.6 us
+  NOTE: SDARC re-parses the whole catalogue on EVERY detect_collisions()
+        call (collision_detector.py:28 -> load_tle_data()).
+
+[3] SGP4 PROPAGATION THROUGHPUT  (single core)
+------------------------------------------------------------------------------
+  scalar .sgp4() loop  [SDARC's path]
+    n                       :     59,557
+    time                    :      0.060 s
+    rate                    :    990,525 prop/s
+    per propagation         :       1.01 us
+  vectorised SatrecArray.sgp4()  [available, unused by SDARC]
+    n                       :     59,557
+    time                    :      0.022 s
+    rate                    :  2,744,461 prop/s
+    speed-up                :        2.8x
+
+[4] SCREENING COST — SDARC AS WRITTEN
+------------------------------------------------------------------------------
+  time steps (LEO-500 run)  :         10
+  records screened per step :     59,557
+  SGP4 evaluations per run  :    595,570
+  measured cost @ scalar    :        0.6 s
+  + catalogue re-parse      :        0.3 s
+  = per screening call      :        0.9 s
+  DDQL calls detect_collisions() once per step, 100 steps x 50 episodes
+    => 5,000 screening calls = 1 hours if the optimizer ran at all.
+
+[5] PHASE 4 SCALE — ALL-ON-ALL CONJUNCTION SCREENING
+------------------------------------------------------------------------------
+  distinct objects          :         24,907
+  unique pairs              :    310,166,871
+  1 s step, 1 day       :  2,151,964,800 propagations =    784.1 s vectorised
+  10 s step, 1 day      :    215,196,480 propagations =     78.4 s vectorised
+  60 s step, 1 day      :     35,866,080 propagations =     13.1 s vectorised
+  Naive pair distance checks (1 epoch): 310,166,871
+    -> O(N^2) is the binding constraint, NOT propagation.
+    -> Phase 4 must pre-filter (apogee/perigee, orbit-path, time).
+
+[6] INNER-LOOP DECOMPOSITION  (uninstrumented A/B, 59,557 objects)
+------------------------------------------------------------------------------
+  (a) SGP4 only, scalar loop        :    0.041 s
+  (b) SGP4 + per-object np.linalg   :    0.216 s
+      distance overhead  (b - a)    :    0.174 s (81% of the loop)
+  (c) fully vectorised equivalent   :    0.026 s
+      speed-up (b / c)              :      8.3x
+
+  FINDING: the physics is NOT the bottleneck. Per-object numpy calls
+  in a Python loop cost more than SGP4 itself. Vectorising the
+  distance computation is the single largest free win.
+
+[7] MEMORY  (measured separately; tracemalloc distorts timing)
+------------------------------------------------------------------------------
+  peak python heap          :       61.5 MB for 59,557 Satrec objects
+  per object                :       1032 bytes
+  extrapolated to 100k obj  :        103 MB
+
+[8] ACCELERATION CANDIDATES — RANKED BY MEASURED EVIDENCE
+------------------------------------------------------------------------------
+  1. Pair pre-filtering       O(N^2) = 310,166,871 pairs at Phase 4 scale.
+                              ALGORITHMIC. Fix before any language change.
+  2. Vectorise the distance   8x measured, pure Python/numpy.
+     computation + SGP4       Free.
+  3. Cache the catalogue      0.33 s re-parsed on every call.
+  4. TCA refinement           needs ~0.13 s steps; first genuine
+                              native/C++ candidate.
+  5. Monte-Carlo covariance   embarrassingly parallel; native or GPU.
+
+  Scalar SGP4 already runs at 990,525 prop/s and vectorised at
+  2,744,461 prop/s. Propagation is NOT the constraint at this scale.
+  CONCLUSION: C++ is NOT justified by Phase 1 evidence. Items 1-3 are
+  free in Python and dominate the cost.
+==============================================================================
