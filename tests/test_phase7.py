@@ -567,3 +567,86 @@ class TestFinalIntegration:
             # Orbital speed at LEO through GEO, plus slack for eccentric orbits.
             assert 0.5 < o["speedKmS"] < 12.0
             assert o["altitudeKm"] > -50.0
+
+
+# --------------------------------------------------- solar direction (lighting)
+class TestSolarDirection:
+    """The Sun's direction, which used to be a constant chosen for looks.
+
+    Validated against the four points of the year whose answers are known from
+    the definition of the seasons rather than from this implementation: the
+    subsolar latitude is zero at the equinoxes and reaches the obliquity at the
+    solstices. That is an external check, not a regression snapshot.
+    """
+
+    from noack.orbital import sun as SUN
+
+    def test_direction_is_a_unit_vector(self):
+        from noack.orbital.sun import sun_direction_teme
+        for month in range(1, 13):
+            s = sun_direction_teme(datetime(2026, month, 15, tzinfo=UTC))
+            assert float(np.linalg.norm(s)) == pytest.approx(1.0, abs=1e-12)
+
+    @pytest.mark.parametrize("when,expected", [
+        (datetime(2026, 3, 20, 14, 46, tzinfo=UTC), 0.0),
+        (datetime(2026, 6, 21, 8, 25, tzinfo=UTC), 23.44),
+        (datetime(2026, 9, 23, 0, 6, tzinfo=UTC), 0.0),
+        (datetime(2026, 12, 21, 20, 50, tzinfo=UTC), -23.44),
+    ])
+    def test_subsolar_latitude_tracks_the_seasons(self, when, expected):
+        from noack.orbital.sun import subsolar_point
+        from noack.orbital.timescales import gmst_at
+        lat, _lon = subsolar_point(when, gmst_at(when))
+        assert lat == pytest.approx(expected, abs=0.05)
+
+    def test_subsolar_latitude_never_leaves_the_tropics(self):
+        from noack.orbital.sun import subsolar_point
+        from noack.orbital.timescales import gmst_at
+        for day in range(0, 365, 7):
+            when = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=day)
+            lat, lon = subsolar_point(when, gmst_at(when))
+            assert -23.5 <= lat <= 23.5
+            assert -180.0 <= lon <= 180.0
+
+    def test_the_subsolar_point_circles_the_earth_once_a_day(self):
+        """A sanity check on the GMST coupling, not on the Sun.
+
+        Six hours must move the subsolar longitude by about 90 degrees westward.
+        If the rotation were dropped the terminator would never sweep.
+        """
+        from noack.orbital.sun import subsolar_point
+        from noack.orbital.timescales import gmst_at
+        t0 = datetime(2026, 8, 29, tzinfo=UTC)
+        _lat0, lon0 = subsolar_point(t0, gmst_at(t0))
+        t1 = t0 + timedelta(hours=6)
+        _lat1, lon1 = subsolar_point(t1, gmst_at(t1))
+        moved = (lon0 - lon1) % 360.0
+        assert moved == pytest.approx(90.0, abs=1.5)
+
+    def test_direction_barely_moves_across_the_scenario_window(self):
+        """Justifies exporting ONE vector for the whole three-hour window."""
+        from noack.orbital.sun import sun_direction_teme
+        a = sun_direction_teme(T0)
+        b = sun_direction_teme(T0 + timedelta(hours=3))
+        sep = math.degrees(math.acos(float(np.clip(np.dot(a, b), -1.0, 1.0))))
+        assert sep < 0.2
+
+
+@pytest.mark.skipif(not (WEB_DATA / "manifest.json").exists(),
+                    reason="scenario bundle not built")
+class TestExportedSun:
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def manifest():
+        return json.loads((WEB_DATA / "manifest.json").read_text(encoding="utf-8"))
+
+    def test_the_manifest_carries_the_real_vector(self, manifest):
+        from noack.orbital.sun import sun_direction_teme
+        exported = np.array(manifest["sunDirTeme"])
+        assert np.allclose(exported, sun_direction_teme(T0), atol=1e-8)
+        assert float(np.linalg.norm(exported)) == pytest.approx(1.0, abs=1e-8)
+
+    def test_the_subsolar_point_agrees_with_the_vector(self, manifest):
+        lat, _lon = manifest["subsolarPointDeg"]
+        x, y, z = manifest["sunDirTeme"]
+        assert math.degrees(math.asin(z)) == pytest.approx(lat, abs=1e-3)

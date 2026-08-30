@@ -7,8 +7,10 @@ import type { ScenarioSource } from "./data/loader";
 import type { ScenarioBundle } from "./data/types";
 import { DEFAULT_FILTERS, Filters } from "./scene/Objects";
 import { Scene, SceneToggles } from "./scene/Scene";
+import type { Lighting } from "./scene/Scene";
 import { MissionDemo } from "./demo/MissionDemo";
 import { useRoute } from "./routes";
+import { advanceClock } from "./sim/clock";
 import { makeStateBuffer } from "./sim/interpolate";
 import {
   AdrPanel,
@@ -24,14 +26,22 @@ import {
   ThreatPanel,
 } from "./ui/Panels";
 
+/**
+ * NOTHING IS DRAWN OVER THE EARTH UNTIL IT IS ASKED FOR.
+ *
+ * Every trajectory layer used to default on, which put four polylines and a
+ * marker across the globe before the operator had asked a single question. The
+ * result read as decoration rather than analysis. A path now appears when
+ * someone initialises it, and can be cleared again.
+ */
 const DEFAULT_TOGGLES: SceneToggles = {
-  launch: true,
-  nominal: true,
+  launch: false,
+  nominal: false,
   perturbed: false,
   mitigation: false,
-  threatOrbit: true,
+  threatOrbit: false,
   failure: false,
-  conjunction: true,
+  conjunction: false,
   cascade: false,
 };
 
@@ -47,8 +57,10 @@ export default function App() {
   // The scenario clock lives in a ref so the render loop never triggers React.
   const timeRef = useRef(0);
   const [uiTime, setUiTime] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(60);
+  // The world is running when you arrive. A simulator that waits to be pressed
+  // play is a slideshow with a play button.
+  const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState(10);
 
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [toggles, setToggles] = useState<SceneToggles>(DEFAULT_TOGGLES);
@@ -59,6 +71,7 @@ export default function App() {
   const [applied, setApplied] = useState(false);
   const [focusDemo, setFocusDemo] = useState(false);
   const [adrIndex, setAdrIndex] = useState(0);
+  const [lighting, setLighting] = useState<Lighting>("auto");
 
   useEffect(() => {
     loadScenarioWithSource()
@@ -98,8 +111,7 @@ export default function App() {
       const dt = (now - last) / 1000;
       last = now;
       if (playing) {
-        timeRef.current = Math.min(timeRef.current + dt * speed, duration);
-        if (timeRef.current >= duration) setPlaying(false);
+        timeRef.current = advanceClock(timeRef.current, dt, speed, duration);
       }
       if (now - mirrored > 100) {
         mirrored = now;
@@ -118,11 +130,29 @@ export default function App() {
 
   const reset = useCallback(() => {
     seek(0);
-    setPlaying(false);
+    setPlaying(true);
     setToggles(DEFAULT_TOGGLES);
     setApplied(false);
     setFocusDemo(false);
   }, [seek]);
+
+  // Initialising a prediction is an ACTION, not a checkbox that was already
+  // ticked. Each one turns on exactly the layers it needs and nothing else.
+  const showPredicted = useCallback(() => {
+    setToggles((t) => ({ ...t, nominal: true, threatOrbit: true, conjunction: true }));
+  }, []);
+  const showPerturbed = useCallback(() => {
+    setToggles((t) => ({
+      ...t, nominal: true, perturbed: true, failure: true,
+      threatOrbit: true, conjunction: true,
+    }));
+  }, []);
+  const hidePaths = useCallback(() => {
+    setToggles((t) => ({
+      ...t, launch: false, nominal: false, perturbed: false, mitigation: false,
+      threatOrbit: false, failure: false, conjunction: false, cascade: false,
+    }));
+  }, []);
 
   const applyMitigation = useCallback(() => {
     setApplied(true);
@@ -198,8 +228,26 @@ export default function App() {
           onVisibleCount={setVisibleCount}
           onFps={setFps}
           focusDemo={focusDemo}
+          lighting={lighting}
         />
       </Canvas>
+
+      <div className="lighting-switch">
+        {(["day", "auto", "night"] as Lighting[]).map((l) => (
+          <button
+            key={l}
+            className={lighting === l ? "on" : ""}
+            onClick={() => setLighting(l)}
+            title={
+              l === "auto"
+                ? "Free camera. The Sun stays where the solar model puts it."
+                : `Move the camera to the ${l === "day" ? "sunlit" : "night"} hemisphere.`
+            }
+          >
+            {l === "day" ? "☀" : l === "night" ? "☾" : "◐"} {l.toUpperCase()}
+          </button>
+        ))}
+      </div>
 
       <button className="mode-switch" onClick={() => go("demo")}>
         ▶ MISSION DEMO
@@ -286,6 +334,9 @@ export default function App() {
         onJump={seek}
         focusDemo={focusDemo}
         onFocus={() => setFocusDemo((f) => !f)}
+        onPredict={showPredicted}
+        onPerturbed={showPerturbed}
+        onHidePaths={hidePaths}
       />
     </div>
   );

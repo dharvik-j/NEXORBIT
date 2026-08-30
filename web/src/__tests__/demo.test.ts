@@ -15,6 +15,8 @@ import {
   indexOf,
   missionDurationMs,
   ML_STAGES,
+  rateFor,
+  requiresJump,
   scenarioTimeAt,
   togglesFor,
   type DemoStateId,
@@ -69,10 +71,15 @@ describe("routing", () => {
 
 /* ----------------------------------------------------------- state machine */
 describe("demo state machine", () => {
+  // Running order, not the order the beats are written in. LAUNCH moved to the
+  // front when the clock became rate-driven: the ascent occupies T-600..T+0, so
+  // opening with observation meant running the clock backwards to reach the pad
+  // and teleporting every object on that transition. The monotonicity tests
+  // below are what actually pin this; this list just records the result.
   const EXPECTED: DemoStateId[] = [
+    "LAUNCH",
     "OBSERVE",
     "ML_ANALYSIS",
-    "LAUNCH",
     "CRUISE",
     "ERROR_INJECTION",
     "DIVERGENCE",
@@ -391,5 +398,90 @@ describe("the demo duplicates nothing", () => {
   it("the impact flash is the only invented visual, and says so", () => {
     expect(sources[2]).toMatch(/purely visual/i);
     expect(sources[2]).toMatch(/represents nothing physical/i);
+  });
+});
+
+/* ============================ real-time behaviour ========================= */
+
+describe("the clock runs, it does not step", () => {
+  it("only REWIND ever moves scenario time backwards", () => {
+    // This is THE property that separates a simulation from a slideshow. Any
+    // other backwards transition teleports every object in the scene.
+    const jumps: string[] = [];
+    for (let i = 1; i < mission.length; i++) {
+      if (requiresJump(mission[i - 1], mission[i])) jumps.push(mission[i].id);
+    }
+    expect(jumps).toEqual(["REWIND"]);
+  });
+
+  it("beats hand over continuously — each starts where the last ended", () => {
+    for (let i = 1; i < mission.length; i++) {
+      if (mission[i].id === "REWIND") continue;
+      expect(mission[i].from).toBeCloseTo(mission[i - 1].to, 6);
+    }
+  });
+
+  it("every beat advances the world — none freezes the clock", () => {
+    for (const s of mission) {
+      expect(rateFor(s)).toBeGreaterThan(0);
+    }
+  });
+
+  it("the final beat keeps running rather than ending on a still image", () => {
+    const last = mission[mission.length - 1];
+    expect(last.to).toBeGreaterThan(last.from);
+    expect(last.durationMs).toBeGreaterThan(0);
+  });
+
+  it("rates are watchable, not blurs", () => {
+    for (const s of mission) {
+      // Anything past a few hundred x and objects jump visibly between frames.
+      expect(rateFor(s)).toBeLessThan(400);
+    }
+  });
+
+  it("the launch happens first, so the clock never runs backwards into it", () => {
+    expect(mission[0].id).toBe("LAUNCH");
+    expect(mission[0].from).toBeLessThan(0);
+    expect(mission[0].to).toBe(0);
+  });
+});
+
+describe("nothing is drawn over the Earth until it is asked for", () => {
+  it("the opening beats carry no trajectory layers at all", () => {
+    for (const id of ["OBSERVE", "ML_ANALYSIS"] as DemoStateId[]) {
+      const t = togglesFor(mission[indexOf(mission, id)]);
+      expect(Object.values(t).every((v) => v === false)).toBe(true);
+    }
+  });
+
+  it("the predicted path appears only after the model has run", () => {
+    const ml = indexOf(mission, "ML_ANALYSIS");
+    const cruise = indexOf(mission, "CRUISE");
+    expect(cruise).toBeGreaterThan(ml);
+    expect(togglesFor(mission[ml]).nominal).toBe(false);
+    expect(togglesFor(mission[cruise]).nominal).toBe(true);
+  });
+});
+
+describe("lighting comes from a solar model, not from a filter", () => {
+  it("the manifest carries a real unit sun vector", () => {
+    const s = bundle.manifest.sunDirTeme;
+    expect(s).toHaveLength(3);
+    expect(Math.hypot(s[0], s[1], s[2])).toBeCloseTo(1, 9);
+  });
+
+  it("the sub-solar point is physically possible for the scenario date", () => {
+    const [lat, lon] = bundle.manifest.subsolarPointDeg;
+    // Late August: the Sun is north of the equator but past the solstice.
+    expect(lat).toBeGreaterThan(0);
+    expect(lat).toBeLessThan(23.44);
+    expect(Math.abs(lon)).toBeLessThanOrEqual(180);
+  });
+
+  it("the sub-solar latitude agrees with the exported vector", () => {
+    const [x, y, z] = bundle.manifest.sunDirTeme;
+    const lat = (Math.asin(z / Math.hypot(x, y, z)) * 180) / Math.PI;
+    expect(lat).toBeCloseTo(bundle.manifest.subsolarPointDeg[0], 3);
   });
 });

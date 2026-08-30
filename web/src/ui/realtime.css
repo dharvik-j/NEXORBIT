@@ -1,0 +1,45 @@
+/* Controls added by the real-time upgrade.
+   Kept out of styles.css so the original Engineering Mode sheet stays as it
+   was; this file only adds, it overrides nothing. */
+
+/* ---- DAY / AUTO / NIGHT ------------------------------------------------
+   Small, top-right, out of the way. It changes where you STAND, not where the
+   Sun is, so it sits with the camera controls rather than with the data. */
+.lighting-switch {
+  position: absolute; top: 56px; right: 320px; z-index: 5; display: flex; gap: 0;
+  border: 1px solid var(--edge); border-radius: 3px; overflow: hidden;
+  background: rgba(10, 15, 24, 0.72); backdrop-filter: blur(6px);
+}
+.lighting-switch button {
+  background: transparent; border: none; border-right: 1px solid var(--edge);
+  color: var(--dim); padding: 5px 10px; cursor: pointer; font-family: inherit;
+  font-size: 10px; letter-spacing: 0.12em;
+}
+.lighting-switch button:last-child { border-right: none; }
+.lighting-switch button:hover { color: var(--text); }
+.lighting-switch button.on { color: var(--gold); background: rgba(255, 201, 77, 0.12); }
+
+/* ---- trajectory initialise / clear ------------------------------------
+   Buttons, not checkboxes. Nothing is drawn until one of these is pressed, so
+   these read as actions taken rather than settings that happened to be on. */
+.path-actions { display: flex; gap: 5px; margin-bottom: 6px; flex-wrap: wrap; }
+.path-actions .path {
+  background: rgba(90, 209, 255, 0.06); border: 1px solid var(--edge);
+  color: var(--text); padding: 4px 9px; border-radius: 3px; cursor: pointer;
+  font-family: inherit; font-size: 10.5px; letter-spacing: 0.04em;
+}
+.path-actions .path:hover { border-color: var(--cyan); }
+.path-actions .predict { color: var(--green); border-color: rgba(47, 191, 113, 0.45); }
+.path-actions .perturb { color: #ff8a5c; border-color: rgba(255, 138, 92, 0.45); }
+.path-actions .clear { color: var(--dim); }
+
+/* The speed row now carries seven rates, so let it wrap rather than squeeze
+   the scrub bar to nothing on a narrow window. */
+.transport { flex-wrap: wrap; }
+.transport .spd { min-width: 42px; text-align: center; }
+
+/* Demo clock gains a live rate readout beside the time. */
+.demo-clock { display: flex; align-items: baseline; gap: 10px; }
+.demo-clock em {
+  font-style: normal; color: var(--gold); font-size: 11px; letter-spacing: 0.08em;
+}

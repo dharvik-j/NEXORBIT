@@ -17,6 +17,15 @@ export interface Manifest {
   gmstRad: number;
   /** Earth sidereal rotation rate (rad/s). */
   earthRotationRateRadS: number;
+  /**
+   * Real Earth-to-Sun unit vector in TEME at the scenario epoch, from the
+   * low-precision solar model in `orbital/sun.py`. Fixed across the window: the
+   * Sun moves ~1 deg/day, so 0.13 deg over three hours. The terminator sweeps
+   * because the EARTH turns, which is already driven by GMST.
+   */
+  sunDirTeme: [number, number, number];
+  /** Sub-solar (latitude, longitude) in degrees — a check on the vector above. */
+  subsolarPointDeg: [number, number];
   demoSatelliteId: number;
   threatObjectId: number;
   catalogueSource: string;

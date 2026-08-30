@@ -33,6 +33,7 @@ from noack.mitigation.dynamics import (Deviation, apply_deviation,
 from noack.mitigation.maneuver import Maneuver, ManeuverType, candidate_grid
 from noack.mitigation.scenarios import make_object, mean_motion_for_altitude
 from noack.orbital import regimes as rg
+from noack.orbital.sun import subsolar_point, sun_direction_teme
 from noack.orbital.timescales import gmst_at, julian_date
 from noack.ml import calibration as CAL
 from noack.ml import dataset as MLDS
@@ -858,6 +859,14 @@ def main() -> None:
         # frontend rotates the globe by gmst0 + rate*t so the continents sit
         # correctly under the TEME object positions.
         "gmstRad": round(gmst_at(T0), 9),
+        # Real solar direction, so the terminator sits where the Sun actually
+        # is rather than where it looked best. Held fixed across the window:
+        # the Sun moves about 1 deg/day, so 0.13 deg over three hours, which is
+        # far below what a rendered terminator can show. The terminator still
+        # sweeps the globe, because that motion is the EARTH rotating.
+        "sunDirTeme": [round(float(c), 9) for c in sun_direction_teme(T0)],
+        "subsolarPointDeg": [round(v, 4) for v in
+                             subsolar_point(T0, gmst_at(T0))],
         "demoSatelliteId": DEMO_NORAD,
         "threatObjectId": threat_obj.norad_id,
         "catalogueSource": "CelesTrak GP (OMM) + SATCAT",

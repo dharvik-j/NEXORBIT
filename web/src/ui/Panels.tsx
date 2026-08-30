@@ -376,6 +376,9 @@ export function Controls({
   onJump,
   focusDemo,
   onFocus,
+  onPredict,
+  onPerturbed,
+  onHidePaths,
 }: {
   playing: boolean;
   onPlay: () => void;
@@ -393,6 +396,9 @@ export function Controls({
   onJump: (t: number) => void;
   focusDemo: boolean;
   onFocus: () => void;
+  onPredict: () => void;
+  onPerturbed: () => void;
+  onHidePaths: () => void;
 }) {
   return (
     <div className="controls">
@@ -413,7 +419,9 @@ export function Controls({
         <button className="prime" onClick={onPlay}>
           {playing ? "⏸ Pause" : "▶ Play"}
         </button>
-        {[1, 10, 60, 240].map((s) => (
+        {/* Sub-real-time rates matter as much as fast ones: 0.1x is how you
+            watch a 14.8 km/s encounter actually happen. */}
+        {[0.1, 0.5, 1, 2, 5, 10, 50].map((s) => (
           <button
             key={s}
             className={`spd${speed === s ? " on" : ""}`}
@@ -438,8 +446,20 @@ export function Controls({
       </div>
 
       <div className="toggles">
-        <fieldset>
+        <fieldset className="paths">
           <legend>Trajectories</legend>
+          {/* Explicit initialise / clear, because the default is nothing. */}
+          <div className="path-actions">
+            <button className="path predict" onClick={onPredict}>
+              Predict path
+            </button>
+            <button className="path perturb" onClick={onPerturbed}>
+              Perturbed path
+            </button>
+            <button className="path clear" onClick={onHidePaths}>
+              Hide all
+            </button>
+          </div>
           {(
             [
               ["launch", "Launch ascent", "#8fd6ff"],

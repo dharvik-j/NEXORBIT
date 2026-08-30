@@ -10,7 +10,8 @@ import { makeStateBuffer } from "../sim/interpolate";
 import {
   buildMission,
   ML_STAGES,
-  scenarioTimeAt,
+  rateFor,
+  requiresJump,
   togglesFor,
 } from "./mission";
 import "./demo.css";
@@ -55,45 +56,64 @@ export function MissionDemo({
 
   const state = states[index];
 
-  // ---- the director. One rAF loop, no React state per frame. -------------
+  // ---- the director ------------------------------------------------------
+  //
+  // The clock ADVANCES AT A RATE. It is never assigned a beat boundary, because
+  // assigning it is what made every transition teleport the whole scene.
+  //
+  // Entering a beat only repositions the clock when the beat genuinely lies in
+  // the past — which is REWIND, and nothing else. `requiresJump` decides, and a
+  // test asserts that REWIND is the only beat it is ever true for.
+  useEffect(() => {
+    if (!started) return;
+    const prev = index > 0 ? states[index - 1] : null;
+    if (!prev || requiresJump(prev, state)) {
+      timeRef.current = state.from;
+    }
+    setProgress(0);
+  }, [started, index, state, states]);
+
   useEffect(() => {
     if (!started) return;
     let raf = 0;
     let last = performance.now();
-    let elapsed = 0;
     let mirrored = 0;
-
-    // Entering a state snaps the clock to its start, so STEP and REWIND land
-    // deterministically rather than wherever the previous beat happened to stop.
-    timeRef.current = state.from;
-    setProgress(0);
+    const rate = rateFor(state);
 
     const tick = (now: number) => {
-      const dt = now - last;
+      const dt = Math.min((now - last) / 1000, 0.25); // clamp a tab-switch stall
       last = now;
+
       if (playing) {
-        elapsed += dt;
-        const u = state.durationMs > 0 ? Math.min(elapsed / state.durationMs, 1) : 1;
-        timeRef.current = scenarioTimeAt(state, u);
+        timeRef.current += dt * rate;
+
+        const span = state.to - state.from;
+        const u =
+          Math.abs(span) < 1e-9
+            ? 1
+            : Math.min(Math.max((timeRef.current - state.from) / span, 0), 1);
+
         if (now - mirrored > 100) {
           mirrored = now;
           setProgress(u);
           setUiTime(timeRef.current);
         }
+        // Advance on TIME, not on a wall-clock timer, so pausing mid-beat and
+        // resuming picks up exactly where the world was left.
         if (u >= 1) {
           if (state.next) {
             setIndex((i) => i + 1);
-          } else {
-            setPlaying(false);
+            return;
           }
-          return;
+          // Last beat: let the world keep turning rather than freezing on it.
+          timeRef.current = state.from;
         }
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [started, index, playing, state]);
+  }, [started, index, playing, state, states]);
 
   const start = useCallback(() => {
     setStarted(true);
@@ -109,15 +129,21 @@ export function MissionDemo({
     setPlaying(true);
   }, [states]);
 
-  const step = useCallback(() => {
-    setPlaying(false);
-    setIndex((i) => Math.min(i + 1, states.length - 1));
-  }, [states.length]);
+  // Jumping between beats with the transport controls DOES reposition the
+  // clock — that is a scrub, not a transition, and the user asked for it.
+  const jumpTo = useCallback(
+    (i: number) => {
+      const clamped = Math.min(Math.max(i, 0), states.length - 1);
+      setPlaying(false);
+      setIndex(clamped);
+      timeRef.current = states[clamped].from;
+      setUiTime(states[clamped].from);
+    },
+    [states],
+  );
 
-  const back = useCallback(() => {
-    setPlaying(false);
-    setIndex((i) => Math.max(i - 1, 0));
-  }, []);
+  const step = useCallback(() => jumpTo(index + 1), [jumpTo, index]);
+  const back = useCallback(() => jumpTo(index - 1), [jumpTo, index]);
 
   const toggles = useMemo(() => togglesFor(state), [state]);
   const m = bundle.manifest;
@@ -174,7 +200,10 @@ export function MissionDemo({
             <span className="badge real">REAL CATALOGUE DATA</span>
           )}
         </div>
-        <div className="demo-clock">{formatDuration(uiTime)}</div>
+        <div className="demo-clock">
+          <span>{formatDuration(uiTime)}</span>
+          <em>{rateFor(state).toFixed(0)}× </em>
+        </div>
       </div>
 
       {state.id === "ML_ANALYSIS" || state.id === "CORRECTED_ANALYSIS" ? (

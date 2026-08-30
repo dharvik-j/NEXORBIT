@@ -33,6 +33,12 @@ interface Props {
   onFps: (fps: number) => void;
   focusDemo: boolean;
   /**
+   * Which hemisphere to observe. The Sun never moves for this: `day` and
+   * `night` place the CAMERA on the lit or unlit side, so the illumination on
+   * screen stays physical in all three settings.
+   */
+  lighting?: Lighting;
+  /**
    * Optional collision flash, used only by the Mission Demo.
    *
    * Passed in rather than derived here so the Engineering Mode renders exactly
@@ -46,12 +52,47 @@ interface Props {
 }
 
 /**
- * Sun direction. Fixed for the scenario window — a lighting cue, not ephemeris,
- * and labelled as such. Chosen so the terminator crosses the visible disc from
- * the default camera: a fully lit globe hides the night-side city lights and
- * reads as a flat texture rather than a planet.
+ * Sun direction now comes from the manifest, not from this file.
+ *
+ * It used to be a constant picked so the terminator crossed the visible disc.
+ * That was honest about being a cue, but it put the day/night boundary wherever
+ * looked best. `orbital/sun.py` computes the real direction (validated to
+ * 0.005 deg against the solstices), so the terminator is now where the Sun
+ * actually puts it, and DAY/NIGHT move the CAMERA rather than move the Sun.
  */
-const SUN_DIR = new THREE.Vector3(0.80, 0.20, 0.42).normalize();
+function sunVector(bundle: ScenarioBundle): THREE.Vector3 {
+  const [x, y, z] = bundle.manifest.sunDirTeme;
+  // TEME is Z-up, three.js is Y-up — the same swap `temeToScene` applies.
+  return new THREE.Vector3(x, z, -y).normalize();
+}
+
+export type Lighting = "day" | "auto" | "night";
+
+/**
+ * Tone-mapping exposure per viewing mode.
+ *
+ * NIGHT raises EXPOSURE, it does not brighten the Earth. The distinction
+ * matters: the illumination on the globe is computed from the real solar
+ * direction in all three modes, and what changes here is the camera's
+ * sensitivity — exactly what you would do to photograph a night side. Adding
+ * light to the unlit hemisphere would have been inventing photons.
+ */
+const EXPOSURE: Record<Lighting, number> = {
+  day: 1.0,
+  auto: 1.15,
+  night: 2.6,
+};
+
+/** Applies the exposure for the current mode, easing so it does not snap. */
+function Exposure({ lighting }: { lighting: Lighting }) {
+  const { gl } = useThree();
+  useFrame((_, dt) => {
+    const want = EXPOSURE[lighting];
+    const now = gl.toneMappingExposure;
+    gl.toneMappingExposure = now + (want - now) * Math.min(dt * 2.5, 1);
+  });
+  return null;
+}
 
 export function Scene({
   bundle,
@@ -65,6 +106,7 @@ export function Scene({
   onFps,
   focusDemo,
   impact,
+  lighting = "auto",
 }: Props) {
   const traj = useMemo(() => {
     const by = (k: string) => bundle.trajectories.find((t) => t.kind === k);
@@ -78,6 +120,7 @@ export function Scene({
     };
   }, [bundle.trajectories]);
 
+  const sunDir = useMemo(() => sunVector(bundle), [bundle]);
   const event = bundle.events[0];
   const failure = bundle.manifest.failure;
   const cascade = bundle.manifest.cascadeResult;
@@ -86,14 +129,15 @@ export function Scene({
     <>
       <color attach="background" args={["#04060b"]} />
       <ambientLight intensity={0.35} />
-      <directionalLight position={SUN_DIR.clone().multiplyScalar(20)} intensity={1.4} />
+      <directionalLight position={sunDir.clone().multiplyScalar(20)} intensity={1.4} />
 
+      <Exposure lighting={lighting} />
       <Starfield />
       {/* Textures load asynchronously; Suspense keeps the rest of the scene
           mounted meanwhile rather than blanking the canvas. */}
       <Suspense fallback={null}>
         <Earth
-          sunDir={SUN_DIR}
+          sunDir={sunDir}
           gmstRad={bundle.manifest.gmstRad}
           rotationRateRadS={bundle.manifest.earthRotationRateRadS}
           timeRef={timeRef}
@@ -172,7 +216,14 @@ export function Scene({
         active={toggles.cascade}
       />
 
-      <CameraRig bundle={bundle} buffer={buffer} timeRef={timeRef} follow={focusDemo} />
+      <CameraRig
+        bundle={bundle}
+        buffer={buffer}
+        timeRef={timeRef}
+        follow={focusDemo}
+        lighting={lighting}
+        sunDir={sunDir}
+      />
       <FpsMeter onFps={onFps} />
       <PerfProbe buffer={buffer} objectCount={bundle.objects.length} />
       <OrbitControls
@@ -194,11 +245,15 @@ function CameraRig({
   buffer,
   timeRef,
   follow,
+  lighting,
+  sunDir,
 }: {
   bundle: ScenarioBundle;
   buffer: StateBuffer;
   timeRef: React.MutableRefObject<number>;
   follow: boolean;
+  lighting: Lighting;
+  sunDir: THREE.Vector3;
 }) {
   const { camera } = useThree();
   const idx = useMemo(
@@ -210,7 +265,27 @@ function CameraRig({
   );
   const tmp = useRef(new THREE.Vector3());
 
+  // Moving to the lit or unlit hemisphere is a one-shot ease, not a continuous
+  // pull: the brief asks for no constant automatic camera movement, so once the
+  // camera arrives, control returns to the user.
+  const goal = useRef<THREE.Vector3 | null>(null);
+  useEffect(() => {
+    if (lighting === "auto") {
+      goal.current = null;
+      return;
+    }
+    const r = camera.position.length() || 4.2;
+    goal.current = sunDir
+      .clone()
+      .multiplyScalar(lighting === "day" ? r : -r);
+  }, [lighting, sunDir, camera]);
+
   useFrame((_, dt) => {
+    if (goal.current) {
+      camera.position.lerp(goal.current, Math.min(dt * 1.6, 1));
+      camera.lookAt(0, 0, 0);
+      if (camera.position.distanceTo(goal.current) < 0.02) goal.current = null;
+    }
     if (!follow || idx < 0) return;
     const f = Math.min(timeRef.current / buffer.stepS, buffer.epochCount - 1);
     const i0 = Math.floor(f);
@@ -348,6 +423,11 @@ function PerfProbe({
         drawCalls: gl.info.render.calls,
         triangles: gl.info.render.triangles,
         points: gl.info.render.points,
+        // Diagnostics for the viewing mode: where the camera actually ended up
+        // and what exposure it is using. Both were guessed wrong once.
+        cameraPos: camera.position.toArray().map((v) => +v.toFixed(3)),
+        cameraDist: +camera.position.length().toFixed(3),
+        exposure: +gl.toneMappingExposure.toFixed(3),
       };
     };
     // CPU side: the per-frame state update for every tracked object.

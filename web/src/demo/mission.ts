@@ -15,12 +15,23 @@
  *   to a scenario time that was always going to produce the same states, because
  *   the states were computed once, offline, and shipped.
  *
- * THE CLOCK
- *   Each state names a span of SCENARIO time (seconds from the scenario epoch)
- *   and a presentation duration in wall-clock milliseconds. The director lerps
- *   the shared `timeRef` across the span. Scenario time may be NEGATIVE during
- *   the ascent: the exported launch profile runs from T-600 s to insertion at
- *   T+0, so the clock genuinely starts before zero.
+ * THE CLOCK — RATE-DRIVEN, NOT KEYFRAMED
+ *   Each state names a span of SCENARIO time and how long it should take to
+ *   watch. The director converts that into a RATE and advances the shared clock
+ *   at that rate, continuously. It never snaps the clock to a beat boundary.
+ *
+ *   That distinction is the whole difference between a simulation and a
+ *   slideshow. An earlier version set `timeRef` to `lerp(from, to, u)` and
+ *   reset it to `from` on entering each beat, which meant every transition
+ *   teleported every object in the scene. Now the clock only ever moves
+ *   forward at a defined rate, so a beat change alters the PACE and the
+ *   narration and nothing else — objects keep travelling through it.
+ *
+ *   The one deliberate discontinuity is REWIND, which is a jump backwards, is
+ *   labelled as one, and is the only place the rule is broken.
+ *
+ *   Scenario time may be NEGATIVE during the ascent: the exported launch
+ *   profile runs from T-600 s to insertion at T+0.
  */
 import type { ScenarioBundle } from "../data/types";
 import type { SceneToggles } from "../scene/Scene";
@@ -129,9 +140,9 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
       id: "OBSERVE",
       label: "Observe",
       from: 0,
-      to: 0,
+      to: 240,
       durationMs: 7000,
-      toggles: { threatOrbit: true },
+      toggles: {},
       synthetic: false,
       narrative: {
         what: `${(m.objectCount - 1).toLocaleString()} real catalogued objects, propagated by SGP4.`,
@@ -150,10 +161,10 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "ML_ANALYSIS",
       label: "ML analysis",
-      from: 0,
-      to: 0,
+      from: 240,
+      to: 900,
       durationMs: 16000,
-      toggles: { threatOrbit: true },
+      toggles: {},
       synthetic: false,
       narrative: {
         what: `The model predicts a ${km(i.primary.pointKm, 3)} propagation uncertainty for this spacecraft.`,
@@ -213,10 +224,10 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "CRUISE",
       label: "Nominal cruise",
-      from: 0,
-      to: 900,
+      from: 900,
+      to: f.errorEpochS,
       durationMs: 8000,
-      toggles: { launch: true, nominal: true, threatOrbit: true },
+      toggles: { nominal: true, threatOrbit: true },
       synthetic: true,
       narrative: {
         what: "The spacecraft follows its predicted orbit. Green is where it is expected to go.",
@@ -234,7 +245,7 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
       id: "ERROR_INJECTION",
       label: "Controlled error",
       from: f.errorEpochS,
-      to: f.errorEpochS,
+      to: f.errorEpochS + 260,
       durationMs: 11000,
       toggles: { nominal: true, failure: true, threatOrbit: true },
       synthetic: true,
@@ -256,8 +267,8 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "DIVERGENCE",
       label: "Divergence",
-      from: f.errorEpochS,
-      to: Math.max(ev.tcaS - 1200, f.errorEpochS + 600),
+      from: f.errorEpochS + 260,
+      to: Math.max(ev.tcaS - 1200, f.errorEpochS + 900),
       durationMs: 11000,
       toggles: { nominal: true, failure: true, threatOrbit: true },
       synthetic: true,
@@ -276,7 +287,7 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "CONJUNCTION",
       label: "Conjunction",
-      from: Math.max(ev.tcaS - 1200, f.errorEpochS + 600),
+      from: Math.max(ev.tcaS - 1200, f.errorEpochS + 900),
       to: impactT - 20,
       durationMs: 13000,
       toggles: { nominal: true, failure: true, threatOrbit: true, conjunction: true },
@@ -329,7 +340,7 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "CASCADE",
       label: "Cascade",
-      from: impactT,
+      from: impactT + 40,
       to: cascadeEnd,
       durationMs: 14000,
       toggles: { failure: true, cascade: true, threatOrbit: true },
@@ -358,7 +369,7 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
       id: "REWIND",
       label: "Rewind",
       from: 0,
-      to: 0,
+      to: 200,
       durationMs: 4500,
       toggles: { threatOrbit: true },
       synthetic: false,
@@ -376,10 +387,10 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "CORRECTED_ANALYSIS",
       label: "Corrected analysis",
-      from: 0,
-      to: 0,
+      from: 200,
+      to: chosen ? Math.max(chosen.tBurnS, 300) : 300,
       durationMs: 8000,
-      toggles: { nominal: true, threatOrbit: true },
+      toggles: { threatOrbit: true },
       synthetic: false,
       narrative: {
         what: `Margin: the ${km(i.missKm, 3)} miss is ${i.marginRatio?.toFixed(0) ?? "—"}× the combined uncertainty.`,
@@ -398,8 +409,8 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "MITIGATION",
       label: "Mitigation",
-      from: 0,
-      to: chosen ? Math.max(chosen.tBurnS, 300) : 300,
+      from: chosen ? Math.max(chosen.tBurnS, 300) : 300,
+      to: Math.max(ev.tcaS - 1500, 900),
       durationMs: 12000,
       toggles: { nominal: true, mitigation: true, threatOrbit: true },
       synthetic: true,
@@ -439,7 +450,7 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     {
       id: "SAFE_ORBIT",
       label: "Safe trajectory",
-      from: chosen ? Math.max(chosen.tBurnS, 300) : 300,
+      from: Math.max(ev.tcaS - 1500, 900),
       to: ev.tcaS + 120,
       durationMs: 11000,
       toggles: { nominal: true, mitigation: true, threatOrbit: true, conjunction: true },
@@ -467,8 +478,10 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
       id: "COMPLETE",
       label: "Mission complete",
       from: ev.tcaS + 120,
-      to: ev.tcaS + 120,
-      durationMs: 0,
+      // The world keeps running after the story ends. A last beat that froze
+      // the clock would leave a still image on screen and undo the point.
+      to: Math.min(ev.tcaS + 2400, m.durationS),
+      durationMs: 26000,
       toggles: { nominal: true, mitigation: true, threatOrbit: true },
       synthetic: false,
       narrative: {
@@ -494,7 +507,43 @@ export function buildMission(bundle: ScenarioBundle): DemoState[] {
     },
   ];
 
-  return states;
+  // RUNNING ORDER, which is not the order the beats are written in above.
+  //
+  // The ascent occupies the whole pre-epoch window (T-600 to T+0), so any story
+  // that opens with observation and then launches has to run the clock
+  // BACKWARDS to reach the pad — and every object in the scene teleports on
+  // that transition. Putting the launch first makes the entire mission
+  // monotonic in scenario time, with REWIND as the single deliberate jump.
+  //
+  // It also matches the brief's own numbered scenario, which starts at launch,
+  // and still satisfies "ML before the trajectory is initialised": the
+  // predicted path appears at CRUISE, after the model has run.
+  const ORDER: DemoStateId[] = [
+    "LAUNCH",
+    "OBSERVE",
+    "ML_ANALYSIS",
+    "CRUISE",
+    "ERROR_INJECTION",
+    "DIVERGENCE",
+    "CONJUNCTION",
+    "COLLISION",
+    "CASCADE",
+    "REWIND",
+    "CORRECTED_ANALYSIS",
+    "MITIGATION",
+    "SAFE_ORBIT",
+    "COMPLETE",
+  ];
+  const byId = new Map(states.map((s) => [s.id, s]));
+  const ordered = ORDER.map((id) => {
+    const s = byId.get(id);
+    if (!s) throw new Error(`mission is missing the ${id} beat`);
+    return s;
+  });
+  return ordered.map((s, k) => ({
+    ...s,
+    next: k + 1 < ordered.length ? ordered[k + 1].id : null,
+  }));
 }
 
 /** The ML pipeline stages, in the order the backend actually runs them. */
@@ -532,4 +581,31 @@ export function scenarioTimeAt(state: DemoState, u: number): number {
 /** Total wall-clock length of the scripted mission, in milliseconds. */
 export function missionDurationMs(states: DemoState[]): number {
   return states.reduce((a, s) => a + s.durationMs, 0);
+}
+
+/**
+ * Scenario seconds per wall-clock second for a beat.
+ *
+ * A beat that holds at one instant (`from === to`) still has to let the world
+ * run, or the Earth stops turning while someone reads a caption. Those beats
+ * get a gentle real-time-ish rate instead of zero.
+ */
+export const HOLD_RATE = 8;
+
+export function rateFor(state: DemoState): number {
+  const span = state.to - state.from;
+  if (state.durationMs <= 0) return HOLD_RATE;
+  if (Math.abs(span) < 1e-9) return HOLD_RATE;
+  return span / (state.durationMs / 1000);
+}
+
+/**
+ * Does entering `next` from `prev` require a jump in scenario time?
+ *
+ * Only REWIND should. Everything else must be reachable by letting the clock
+ * run, and a test asserts exactly that — it is the property that stops the
+ * demo drifting back into being a slideshow.
+ */
+export function requiresJump(prev: DemoState, next: DemoState): boolean {
+  return next.from < prev.to - 1e-6;
 }
