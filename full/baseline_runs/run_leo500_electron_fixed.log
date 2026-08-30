@@ -1,0 +1,70 @@
+[DDQLOptimizer] WARNING: TensorFlow not installed. Optimization will be disabled. Install tensorflow-macos to enable it.
+Preprocessing TLE data...
+Cleaned TLE data saved to C:\Users\Saimaithreya\gdg\sdarc\data\tle_data.txt (59557 pairs)
+
+
+Selecting launch timestamp...
+TLE epoch start: 2025-01-16 21:19:17
+Valid timestamp range: 2025-01-16 21:19:17 to 2025-01-23 21:19:17
+Enter launch timestamp (YYYY-MM-DD HH:MM:SS) between 2025-01-16 21:19:17 and 2025-01-23 21:19:17
+Or press Enter for default (TLE epoch start)
+: Using default timestamp: 2025-01-16 21:19:17
+Selected timestamp: 2025-01-16 21:19:17
+
+
+Selecting orbit...
+Choose your orbit type:
+1. Low Earth Orbit (LEO) (200 - 2000 km)
+2. Medium Earth Orbit (MEO) (2000 - 35786 km)
+3. Geostationary Orbit (GEO) (Fixed at 35786 km)
+4. High Earth Orbit (HEO) (35787 - 50000 km)
+Enter your choice (1-4): Enter target altitude (200 - 2000 km): Selected altitude: 500 km
+Selected: LEO at 500 km
+
+
+Selecting rocket...
+
+Available rockets for LEO at 500 km or higher:
+1. Electron (Launch Site: Rocket Lab Launch Complex 1, Māhia Peninsula, New Zealand)
+2. Falcon 1 (Launch Site: Omelek Island, Kwajalein Atoll, Marshall Islands)
+3. Nuri (Launch Site: Naro Space Center, Goheung, South Korea)
+4. PSLV (Launch Site: Satish Dhawan Space Centre, Sriharikota, India)
+5. Vega (Launch Site: Guiana Space Centre, French Guiana)
+6. SSLV (Launch Site: Satish Dhawan Space Centre, Sriharikota, India)
+7. Firefly Alpha (Launch Site: Vandenberg Space Force Base, California, USA)
+8. Astra Rocket 3 (Launch Site: Kodiak Launch Complex, Alaska, USA)
+9. Antares (Launch Site: Wallops Flight Facility, Virginia, USA)
+10. Long March 2F (Launch Site: Jiuquan Satellite Launch Center, China)
+11. Long March 4C (Launch Site: Taiyuan Satellite Launch Center, China)
+12. Tianlong-2 (Launch Site: Jiuquan Satellite Launch Center, China)
+13. Zhuque-2 (Launch Site: Jiuquan Satellite Launch Center, China)
+14. Chollima-1 (Launch Site: Sohae Satellite Launching Station, North Korea)
+15. Space Shuttle (Launch Site: Kennedy Space Center, Florida, USA)
+Enter your rocket choice (number): Selected rocket: Electron from Rocket Lab Launch Complex 1, Māhia Peninsula, New Zealand
+Selected: Electron from Rocket Lab Launch Complex 1, Māhia Peninsula, New Zealand at (np.float64(-39.261), np.float64(177.864), np.int64(0))
+
+
+Calculating initial trajectory...
+Initial: {'x0': np.float64(-4929454.053411822), 'y0': np.float64(183856.378189709), 'z0': np.float64(-4031912.76784366)}
+Formulas: {'x': 'x0 + 1239.44t² if t ≤ 80 else x0 + 7932392 + 198310(t - 80) + gravity if t ≤ 91 else orbit at 7617 m/s', 'y': 'y0 + 1000.46t² if t ≤ 80 else y0 + 6402928 + 160073(t - 80) + gravity if t ≤ 91 else orbit at 7617 m/s', 'z': 'z0 + 1337.25t² if t ≤ 80 else z0 + 8558392 + 213960(t - 80) + gravity if t ≤ 91 else 6871000'}
+t_climb: 90.96s
+burn_time: 80.00s
+Orbital Velocity: 7616.56 m/s
+
+
+Running collision detection...
+Checking 10 time steps against 59557 satellites...
+Collisions detected: 0
+
+
+No optimization needed.
+
+
+Visualizing trajectory...
+
+
+Generating mission report...
+Mission report saved to: C:\Users\Saimaithreya\gdg\sdarc\outputs\mission_reports\mission_report_Electron_20250116_211917.txt
+
+
+Space Debris Avoidance and Trajectory Optimization System - simulation complete!

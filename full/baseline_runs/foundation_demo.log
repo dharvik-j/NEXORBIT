@@ -1,0 +1,79 @@
+==============================================================================
+NOACK PHASE 1 — FOUNDATION INTEGRATION CHECK
+==============================================================================
+
+[1] INGEST  (1.10 s)
+------------------------------------------------------------------------------
+  TLE ingest — C:\Users\Saimaithreya\gdg\sdarc\data\tle_data.txt
+    lines read           : 119,114
+    records parsed       : 59,447
+    records rejected     : 110
+    checksum failures    : 0
+    distinct objects     : 23,720
+    duplicates dropped   : 0
+    epoch span           : 55.2 days
+    epoch range          : 2025-01-16 21:19 .. 2025-03-13 01:58 UTC
+      reject[unparsable NORAD id] : 110
+
+[2] DE-DUPLICATION  (0.04 s)
+------------------------------------------------------------------------------
+  records in                :     59,447
+  distinct objects kept     :     23,720
+  phantom duplicates removed:     35,727 (60.1%)
+  SDARC screens all 59,557 records as independent hazards.
+
+[3] EPOCH VALIDITY AT 2025-01-16 21:19 UTC
+------------------------------------------------------------------------------
+  median propagation age    :     -52.01 days
+  within +/-7 days          :          1 (0.00%)
+  beyond +/-7 days          :     23,719 (100.00%)
+  NOACK surfaces this split; SDARC propagates all of it silently.
+
+[4] PROPAGATION
+------------------------------------------------------------------------------
+  Satrec build (once)       :       0.14 s  [23,720 objects]
+  vectorised propagate      :      0.021 s
+  rate                      :  1,143,761 prop/s
+  valid states              :     23,467 / 23,720
+    rejected[mean eccentricity is outside the range 0.0 t]    128
+    rejected[semilatus rectum is less than zero          ]      3
+    rejected[mrt is less than 1.0 which indicates the sat]    118
+    rejected[error code 0 but radius implausible         ]      4
+  SDARC accepts every state with error code 0, including the
+  physically impossible ones counted above.
+
+[5] RANGING — WITH AND WITHOUT THE FRAME CORRECTION
+------------------------------------------------------------------------------
+  GMST at epoch             :    76.3808 deg
+  launch site (ECEF)        : ( -4941.61,    184.31,  -4014.79) km
+  launch site (TEME)        : ( -1342.72,  -4759.26,  -4014.79) km
+
+                               correct (TEME/TEME)    SDARC (ECEF vs TEME)
+  minimum range (km)                         480.9                   497.3
+  median range (km)                       10,160.3                10,130.4
+  maximum range (km)                     478,134.3               481,557.7
+  induced error (km)                                               2,377.0
+
+  Objects within 1,000 km of the site:
+    correct frame handling  :         72
+    SDARC's frame mismatch  :         72
+
+[6] FRAME GUARD
+------------------------------------------------------------------------------
+  FrameMismatchError raised as designed:
+    reference point is ECEF but propagated states are TEME; convert before computing ranges
+
+[7] PROVENANCE — a single object, fully traced
+------------------------------------------------------------------------------
+  NORAD 25544 (ISS)
+    position (km)  : (  2651.241,  -4727.677,  -4117.253)
+    speed (km/s)   : 7.6479
+    altitude (km)  : 428.6
+    frame          : TEME
+    source=tle:tle_data.txt epoch=2025-03-10T05:08:28.114656+00:00 time_system=UTC method=sgp4 frame=TEME model_version=sgp4-python/2.27 (Vallado C++ core), WGS-72
+    ['propagated -52.33 d from TLE epoch', 'WARNING: 52.3 d exceeds nominal SGP4 validity']
+
+==============================================================================
+Phase 1 foundation: states are correct, framed, and traceable.
+Conjunction geometry and TCA refinement are Phase 4 scope.
+==============================================================================

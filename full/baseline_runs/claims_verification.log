@@ -1,0 +1,87 @@
+
+==============================================================================
+NOACK PHASE 1 — CLAIMS VERIFICATION
+==============================================================================
+
+==============================================================================
+E1 — POSITIVE CONTROL: can detect_collisions() fire at all?
+==============================================================================
+  catalogue loaded: 59,557 Satrec objects
+  target debris position (m): (-914,169, 8,185,669, -3,333,338)
+Checking 3 time steps against 59557 satellites...
+  collisions detected: 1
+  VERDICT: PASS — detector logic works when frames agree
+
+==============================================================================
+E2 — THRESHOLD SWEEP ON THE REAL PIPELINE
+==============================================================================
+  trajectory: Electron -> 500 km, t_climb = 90.96 s
+  (SDARC's default configuration)
+
+    threshold (km)   detections   runtime (s)
+  ---------------------------------------------
+Checking 10 time steps against 59557 satellites...
+                 1            0           2.9
+Checking 10 time steps against 59557 satellites...
+                10            0           2.9
+Checking 10 time steps against 59557 satellites...
+               100            0           2.4
+Checking 10 time steps against 59557 satellites...
+               500            4           2.9
+Checking 10 time steps against 59557 satellites...
+             1,000          329           2.5
+Checking 10 time steps against 59557 satellites...
+             2,500        8,162           2.7
+Checking 10 time steps against 59557 satellites...
+             5,000       61,337           3.1
+Checking 10 time steps against 59557 satellites...
+             7,500      173,735           3.2
+Checking 10 time steps against 59557 satellites...
+            10,000      332,080           3.1
+
+  First detection at threshold = 500 km.
+  SDARC's configured threshold is 1 km — 500x smaller.
+  This independently reproduces the A1 frame-mismatch finding
+  from inside SDARC's own code path.
+
+==============================================================================
+E3 — SDARC'S OWN 'GUARANTEED COLLISION' DUMMY GENERATOR
+==============================================================================
+  generator says: Generated 10 dummy TLEs positioned on trajectory
+  lines written            : 20
+  line 1 length            : 75 (TLE spec requires 69)
+  line 2 length            : 71 (TLE spec requires 69)
+    L1: 1 70000U 25A   25016.0.889549   0.00000000   0.00000000 1.000000e-04 0    1
+    L2: 2 70000  55.0719  58.5566 0.0001000   0.0000   0.0000  6.60374260     1
+  TLEs successfully parsed : 10 / 10
+Checking 10 time steps against 10 satellites...
+  collisions detected      : 0  (10 were placed by design)
+
+==============================================================================
+E4 — DDQL OPTIMIZER AVAILABILITY
+==============================================================================
+[DDQLOptimizer] WARNING: TensorFlow not installed. Optimization will be disabled. Install tensorflow-macos to enable it.
+  TF_AVAILABLE             : False
+  requirements.txt ships TensorFlow: NO (commented out)
+  optimize() raised        : RuntimeError
+    TensorFlow is required for trajectory optimization but is not installed. Install it with: pip install tensorflow-macos==2.15.0
+
+==============================================================================
+E5 — END-TO-END RUNTIME (vs '~5 second' claim)
+==============================================================================
+Checking 10 time steps against 59557 satellites...
+  trajectory calculation   :    0.002 s
+  catalogue load (parse)   :    0.396 s   [59,557 records]
+  screening (incl. reload) :    2.651 s   [0 detections]
+  total                    :    2.653 s
+  claimed 'response time'  :    ~5.000 s
+
+==============================================================================
+SUMMARY
+==============================================================================
+  E1 detector fires on exact overlap : True
+  E2 first detection threshold       : 500 km
+  E3 dummy TLEs parsed / detections  : 10 parsed, 0 detected
+  E4 DDQL optimize()                 : RuntimeError
+  E5 end-to-end runtime              : 2.7 s
+==============================================================================

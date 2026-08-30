@@ -1,0 +1,175 @@
+
+==============================================================================
+PHASE 5 — MITIGATION, ADR & MANOEUVRE OPTIMISATION
+==============================================================================
+
+==============================================================================
+STEP 1 — POST-MANOEUVRE PROPAGATION VALIDITY
+==============================================================================
+
+  CW linear deviation vs numerical two-body+J2 integration.
+
+   dv (m/s)   horizon    truth km       CW km   rel err
+      0.001        1h      0.0136      0.0136    0.455%
+      0.001        6h      0.0681      0.0678    0.445%
+      0.001       24h      0.2623      0.2610    0.503%
+      0.010        1h      0.1363      0.1358    0.456%
+      0.010        6h      0.6811      0.6785    0.447%
+      0.010       24h      2.6228      2.6102    0.508%
+      0.100        1h      1.3630      1.3580    0.459%
+      0.100        6h      6.8112      6.7845    0.467%
+      0.100       24h     26.2281     26.1018    0.580%
+      1.000        1h     13.6292     13.5801    0.493%
+      1.000        6h     68.1071     67.8455    0.770%
+      1.000       24h    262.2244    261.0185    2.028%
+
+  Valid to well under 1% across the avoidance regime (<= 0.1 m/s).
+  Beyond ~1 m/s over a day the linear model degrades and is flagged.
+
+==============================================================================
+STEP 2 — SCENARIO SUITE (all synthetic, all reproducible)
+==============================================================================
+
+  [A_safe] Safe separation
+    Two objects 200 km apart in altitude; no conjunction exists.
+    expected: no close approach within the screening threshold
+  A_safe: no baseline conjunction within the screening threshold  -> nothing to mitigate (as expected)
+
+  [B_conjunction] Conjunction
+    Two objects on crossing orbits at 700 km (98 deg and 74 deg inclination), phased to meet at a mutual node. A genuine high-relative-velocity encounter.
+    expected: a close approach inside the screening threshold
+    baseline miss 0.870 km at T+1.65 h, v_rel 3.119 km/s   [6.2s, 43 candidates]
+    best: ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h miss  0.870 ->   2.504 km  dv  0.1000 m/s  fuel   12.05 g  secondary none
+    viable 23  rejected 20
+      rejected x20: does not increase the miss distance
+
+  [C_late_warning] Late warning
+    A crossing conjunction ~93 h out, discovered 15 minutes before TCA. Tests how little a burn can achieve with no lead time.
+    expected: large delta-v required for a small improvement
+    baseline miss 1.190 km at T+93.18 h, v_rel 3.424 km/s   [8.8s, 43 candidates]
+    best: NO_MANEUVER 0.0000 m/s at T+92.93 h          miss  1.190 ->   1.190 km  dv  0.0000 m/s  fuel    0.00 g  secondary none
+    best burn: ALONG_TRACK_POSIGRADE 0.0010 m/s at T+92.93 h miss  1.190 ->   1.191 km  dv  0.0010 m/s  fuel    0.12 g  secondary none
+    viable 21  rejected 22
+      rejected x22: does not increase the miss distance
+
+  [D_early_warning] Early warning
+    The same crossing conjunction, discovered 72 hours before TCA. Tests the value of lead time.
+    expected: a far smaller delta-v achieves the same separation
+    baseline miss 1.190 km at T+93.18 h, v_rel 3.424 km/s   [32.7s, 43 candidates]
+    best: ALONG_TRACK_RETROGRADE 0.0500 m/s at T+21.18 h miss  1.190 ->  29.756 km  dv  0.0500 m/s  fuel    6.03 g  secondary none
+    viable 25  rejected 18
+      rejected x18: does not increase the miss distance
+
+  [E_avoidance] Successful avoidance
+    Threat B with a full candidate sweep; at least one manoeuvre should increase the miss distance without creating a secondary hazard.
+    expected: a viable manoeuvre exists on the Pareto front
+    baseline miss 0.870 km at T+1.65 h, v_rel 3.119 km/s   [5.8s, 43 candidates]
+    best: ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h miss  0.870 ->   2.504 km  dv  0.1000 m/s  fuel   12.05 g  secondary none
+    viable 23  rejected 20
+      rejected x20: does not increase the miss distance
+
+  [F_bad_maneuver] Manoeuvre creates a new hazard
+    Threat B plus a bystander positioned along-track, so some avoidance manoeuvres resolve the primary conjunction while creating a closer one.
+    expected: at least one candidate is rejected for secondary risk
+    baseline miss 0.870 km at T+1.65 h, v_rel 3.119 km/s   [13.0s, 43 candidates]
+    best: ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h miss  0.870 ->   2.504 km  dv  0.1000 m/s  fuel   12.05 g  secondary none
+    viable 22  rejected 21
+      rejected x20: does not increase the miss distance
+      rejected x1: creates a closer approach
+
+  [G_adr] ADR target
+    A defunct rocket body at 850 km in the congested LEO band. Evaluated for controlled deorbit rather than avoidance.
+    expected: a removal plan with a finite delta-v and transfer time
+    baseline miss 0.180 km at T+5.16 h, v_rel 0.013 km/s   [6.2s, 43 candidates]
+    best: ALONG_TRACK_POSIGRADE 0.0050 m/s at T+0.00 h miss  0.180 ->   0.343 km  dv  0.0050 m/s  fuel    0.60 g  secondary none
+    viable 27  rejected 16
+      rejected x16: does not increase the miss distance
+
+  [H_uncertain] Large state uncertainty
+    Threat B with a predicted propagation uncertainty comparable to the miss distance, so the nominal geometry cannot be trusted on its own.
+    expected: Monte Carlo spread dominates the nominal result; margin ratio below 1 means the manoeuvre cannot be claimed to work
+    baseline miss 0.870 km at T+1.65 h, v_rel 3.119 km/s   [6.5s, 43 candidates]
+    best: ALONG_TRACK_POSIGRADE 0.1000 m/s at T+0.00 h miss  0.870 ->   2.504 km  dv  0.1000 m/s  fuel   12.05 g  secondary none margin 0.83x
+    viable 23  rejected 20
+      rejected x20: does not increase the miss distance
+
+==============================================================================
+STEP 3 - WARNING TIME vs REQUIRED DELTA-V (measured, not assumed)
+==============================================================================
+
+  Baseline miss 1.190 km at T+93.18 h, v_rel 3.424 km/s.
+  Smallest along-track burn reaching 5 km, per warning time.
+
+    warning     dv (m/s)  post miss km   fuel (g)  burn (s)
+     15 min            - not reachable
+     30 min            - not reachable
+        1 h      2.86234         5.000    344.717    744.21
+        6 h      1.48695         5.002    179.133    386.61
+       24 h      1.52049         5.026    183.173    395.33
+       48 h      0.87863         5.000    105.864    228.44
+       72 h      0.65883         5.010     79.385    171.30
+
+  72x more warning -> 4x less delta-v (2.8623 -> 0.658833 m/s)
+  fitted power law: dv proportional to t^-0.34
+  CW's secular term alone predicts t^-1; the shortfall is the encounter geometry -
+  along-track displacement does not map one-to-one onto miss distance at a crossing.
+  fuel: 344.717 g -> 79.38505 g
+
+==============================================================================
+STEP 4 — WHICH MANOEUVRE TYPE? (measured, not assumed)
+==============================================================================
+
+  Equal delta-v of 0.01 m/s, 4 h before TCA, baseline 0.870 km
+
+  type                        post miss km    gain km
+  ALONG_TRACK_POSIGRADE              1.262     +0.392
+  ALONG_TRACK_RETROGRADE             0.502     -0.368
+  RADIAL_OUT                         0.903     +0.034
+  RADIAL_IN                          0.836     -0.034
+  CROSS_TRACK_POS                    0.870     +0.001
+  CROSS_TRACK_NEG                    0.869     -0.001
+
+  Along-track dominates because its CW displacement grows secularly (-3*dv*t);
+  radial and cross-track produce only bounded oscillation.
+
+==============================================================================
+STEP 5 — ADR TARGET PRIORITISATION AND REMOVAL COST
+==============================================================================
+
+    NORAD name                      score  components                                     removal
+    90101 R/B UPPER STAGE          0.7723  alt 1.00 life 0.83 mass 0.56 conj 0.72 cost 0.68  dv   161.6 m/s
+    90102 DEFUNCT SAT              0.7705  alt 1.00 life 0.70 mass 0.37 conj 1.00 cost 0.71  dv   143.9 m/s
+    90103 DEBRIS FRAGMENT          0.5533  alt 1.00 life 0.59 mass 0.01 conj 0.36 cost 0.74  dv   128.5 m/s
+    90105 DEBRIS (HIGH)            0.4138  alt 0.00 life 1.00 mass 0.13 conj 0.56 cost 0.51  dv   245.7 m/s
+    90104 R/B (LOW)                0.3367  alt 0.00 life 0.19 mass 0.60 conj 0.24 cost 0.87  dv    64.3 m/s
+    90106 DEFUNCT (GTO)            0.2722  alt 0.00 life 0.38 mass 0.30 conj 0.08 cost 0.81  dv    96.9 m/s
+
+  Removal plans:
+    NORAD  orbit                    target   dv (m/s)   transfer  method
+    90101     846x854    km          250 km      161.6      0.80 h  single retrograde impulse at apogee
+    90102     776x784    km          250 km      143.9      0.79 h  single retrograde impulse at apogee
+    90103     716x724    km          250 km      128.5      0.79 h  single retrograde impulse at apogee
+    90105    1196x1204   km          250 km      245.7      0.83 h  single retrograde impulse at apogee
+    90104     477x483    km          250 km       64.3      0.77 h  single retrograde impulse at apogee
+    90106     597x603    km          250 km       96.9      0.78 h  single retrograde impulse at apogee
+
+  Delta-v is the ORBITAL TRANSFER cost only. Rendezvous, capture,
+  and the servicer's own conjunction exposure are NOT modelled.
+
+==============================================================================
+STEP 6 — MONTE CARLO UNDER UNCERTAINTY
+==============================================================================
+
+  Nominal: ALONG_TRACK_POSIGRADE 0.0200 m/s at T-2.35 h miss  0.870 ->   1.662 km  dv  0.0200 m/s  fuel    2.41 g  secondary none
+  sigma  0.1 km : n=150  success 100.0%  miss p05/p50/p95  1.548/ 1.688/ 1.856 km  worse-than-baseline  0.0%   [4.6s]
+  sigma  0.5 km : n=150  success  96.0%  miss p05/p50/p95  1.086/ 1.779/ 2.474 km  worse-than-baseline  2.0%   [4.9s]
+  sigma  2.0 km : n=150  success  82.7%  miss p05/p50/p95  0.562/ 2.287/ 5.017 km  worse-than-baseline 13.3%   [4.8s]
+
+  A manoeuvre that works nominally can still fail often once the
+  state error approaches the achieved separation. That is the
+  Phase 3 uncertainty entering the mitigation decision.
+
+==============================================================================
+PHASE 5 ANALYSIS COMPLETE
+==============================================================================
+  results -> outputs/phase5_results.json
